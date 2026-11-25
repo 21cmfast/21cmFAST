@@ -546,15 +546,18 @@ void compute_velocity_fields_2LPT(fftwf_complex *box, fftwf_complex *box_saved,
 }
 
 /*
-    Returns the Poisson factor to convert from the overdensity field delta to the gravitational
-   potential Phi via the Poisson equation,
+    Returns the Poisson factor to convert from the overdensity field delta to the primordial
+   gravitational potential Phi (during matter domination) via the Poisson equation,
 
-                            Phi(k,z=0) = 3* H0^2 * Omega_m / (c^2 * k^2 * T(k)) * delta(k,z=0),
+                            Phi_prim(k) = 3* H0^2 * Omega_m / (2 * c^2 * k^2 * T(k)) * delta(k,z=0),
 
     where T(k) is the linear matter density transfer function at z=0.
     NOTE: It is important that T(k) follows the convention that it is normalized to unity at k->0
-   (e.g. EH, BBKS), otherwise the conversion is incorrect (the CLASS transfer function for example
-   is inadequate for this conversion)
+   (e.g. EH, BBKS, EFSTATHIOU), otherwise the conversion is incorrect (the CLASS transfer function
+   for example is inadequate for this conversion)
+
+   TODO: the above conversion holds in Einstein-de Sitter cosmology, but not in LCDM, where
+   dark energy suppresses the growth of Phi at late times
 */
 double Poisson_factor(double k) {
     return (3. * Ho * Ho * cosmo_params_global->OMm /
@@ -624,7 +627,8 @@ void add_pngs_to_Phi_box(fftwf_complex *box, InitialConditions *ics_boxes) {
     int hi_dim[3] = {
         simulation_options_global->DIM, simulation_options_global->DIM,
         (int)(simulation_options_global->NON_CUBIC_FACTOR * simulation_options_global->DIM)};
-    float value, variance;
+    float value;
+    double variance;
     unsigned long long int index_f, index_r;
 
     variance = 0.;
@@ -681,7 +685,7 @@ void add_pngs_to_delta_box(fftwf_complex *box, InitialConditions *ics_boxes) {
     // FFT back to real space
     dft_c2r_cube(matter_options_global->USE_FFTW_WISDOM, simulation_options_global->DIM, D_PARA,
                  simulation_options_global->N_THREADS, box);
-// remember to add the factor of 1/TOT_NUM_PIXELS when converting from k-space to real space
+// remember to add the factor of 1/VOLUME when converting from k-space to real space
 #pragma omp parallel shared(box, hi_dim) private(i, j, k, index_f) \
     num_threads(simulation_options_global -> N_THREADS)
     {
@@ -690,13 +694,28 @@ void add_pngs_to_delta_box(fftwf_complex *box, InitialConditions *ics_boxes) {
             for (j = 0; j < hi_dim[1]; j++) {
                 for (k = 0; k < hi_dim[2]; k++) {
                     index_f = grid_index_fftw_r(i, j, k, hi_dim);
-                    *((float *)box + index_f) *= 1. / TOT_NUM_PIXELS;
+                    *((float *)box + index_f) *= 1. / VOLUME;
                 }
             }
         }
     }
     add_pngs_to_Phi_box(box, ics_boxes);
     LOG_SUPER_DEBUG("Added png to Phi_G in real space.");
+// Needs to compensate by a factor of VOLUME/TOT_NUM_PIXELS, because the output of this function is
+// expected to be in units of Mpc^3
+#pragma omp parallel shared(box, hi_dim) private(i, j, k, index_f) \
+    num_threads(simulation_options_global -> N_THREADS)
+    {
+#pragma omp for
+        for (i = 0; i < hi_dim[0]; i++) {
+            for (j = 0; j < hi_dim[1]; j++) {
+                for (k = 0; k < hi_dim[2]; k++) {
+                    index_f = grid_index_fftw_r(i, j, k, hi_dim);
+                    *((float *)box + index_f) *= VOLUME / TOT_NUM_PIXELS;
+                }
+            }
+        }
+    }
     // FFT to Fourier space
     dft_r2c_cube(matter_options_global->USE_FFTW_WISDOM, simulation_options_global->DIM, D_PARA,
                  simulation_options_global->N_THREADS, box);
