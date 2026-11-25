@@ -565,6 +565,14 @@ double Poisson_factor(double k) {
             physconst.cm_per_Mpc * physconst.cm_per_Mpc);
 }
 
+/*
+    Converts the overdensity field delta to the primordial curvature zeta.
+
+    NOTE: This conversion is valid only when using the CLASS transfer function. The multiplication
+    by 3/5 is done to follow the "CMB convention" for local PNGs in the literature
+*/
+double convert_to_zeta(double k) { return 3. / 5. / transfer_function(k); }
+
 // TODO: This shares similiarities with filter_box. Better to merge in the future
 void multiply_by_factor_in_Fourier_space(fftwf_complex *box, k_weight_func weight_func,
                                          bool divide_not_mult) {
@@ -680,7 +688,15 @@ void add_pngs_to_delta_box(fftwf_complex *box, InitialConditions *ics_boxes) {
         (int)(simulation_options_global->NON_CUBIC_FACTOR * simulation_options_global->DIM)};
     unsigned long long int index_f;
 
-    multiply_by_factor_in_Fourier_space(box, Poisson_factor, false);
+    k_weight_func conversion_func;
+
+    if (matter_options_global->POWER_SPECTRUM == 5) {
+        conversion_func = convert_to_zeta;
+    } else {
+        conversion_func = Poisson_factor;
+    }
+
+    multiply_by_factor_in_Fourier_space(box, conversion_func, false);
     LOG_SUPER_DEBUG("Converted delta_G to Phi_G in Fourier space.");
     // FFT back to real space
     dft_c2r_cube(matter_options_global->USE_FFTW_WISDOM, simulation_options_global->DIM, D_PARA,
@@ -720,7 +736,7 @@ void add_pngs_to_delta_box(fftwf_complex *box, InitialConditions *ics_boxes) {
     dft_r2c_cube(matter_options_global->USE_FFTW_WISDOM, simulation_options_global->DIM, D_PARA,
                  simulation_options_global->N_THREADS, box);
     multiply_by_factor_in_Fourier_space(
-        box, Poisson_factor,
+        box, conversion_func,
         true);  // we divide by the Poisson factor since the last argument is true
     LOG_SUPER_DEBUG("Converted Phi_NG to delta_NG in Fourier space.");
 }

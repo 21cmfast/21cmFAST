@@ -415,6 +415,9 @@ class CosmoParams(InputStruct):
     f_NL: float, optional
         This parameter controls how much local non-Gaussianity there is in the initial conditions.
         Becomes relevant only if PRIMORDIAL_NON_GAUSSIANITIES = True in matter_options.
+        NOTE: the convention used to generate PNGs depends on the choice of the transfer function,
+        if matter_options.POWER_SPECTRUM = CLASS, then the "CMB convention" is used, otherwise the "LSS convention"
+        is used.
     """
 
     _DEFAULT_SIGMA_8: ClassVar[float] = 0.8102
@@ -631,6 +634,9 @@ class MatterOptions(InputStruct):
         If False, only the z velocity is kept.
     PRIMORDIAL_NON_GAUSSIANITIES: bool, optional
         Whether to add primordial local non-Gaussianities to the initial conditions.
+        NOTE: the convention used to generate PNGs depends on the choice of the transfer function,
+        if matter_options.POWER_SPECTRUM = CLASS, then the "CMB convention" is used, otherwise the "LSS convention"
+        is used.
     SOURCE_MODEL: str, optional
         The source model to use in the simulation. Options are:
         E-INTEGRAL : The traditional excursion-set formalism, where source properties are
