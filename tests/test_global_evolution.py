@@ -79,16 +79,18 @@ def test_run_global_evolution_without_source_model(
 
 @pytest.mark.parametrize("non_cubic_factor", [1, 2])
 def test_run_global_evolution_without_Ts(default_input_struct, non_cubic_factor):
-    """Test that run_global_evolution doesn't crash when USE_TS_FLUCT=False."""
+    """Exercise the no-Ts global shortcuts with cubic and non-cubic inputs."""
+    # Non-cubic declarations have shape (1, 1, 2); the global shortcuts
+    # must preserve their singleton shape while retaining field metadata.
+    inputs = default_input_struct.with_logspaced_redshifts().evolve_input_structs(
+        USE_TS_FLUCT=False, NON_CUBIC_FACTOR=non_cubic_factor
+    )
     with pytest.warns(
         UserWarning, match=r"^Your inputs\.astro_options\.USE_TS_FLUCT = False"
     ):
-        global_evolution = p21c.run_global_evolution(
-            inputs=default_input_struct.evolve_input_structs(
-                USE_TS_FLUCT=False, NON_CUBIC_FACTOR=non_cubic_factor
-            )
-        )
+        global_evolution = p21c.run_global_evolution(inputs=inputs)
     assert isinstance(global_evolution, GlobalEvolution)
+    assert global_evolution.quantities["neutral_fraction"].size > 0
 
 
 def test_run_global_evolution_from_template():

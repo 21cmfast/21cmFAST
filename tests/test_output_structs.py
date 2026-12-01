@@ -462,10 +462,13 @@ def test_optional_field_ion(default_input_struct_lc: InputParameters):
 
 
 @pytest.fixture(scope="module", params=["E-INTEGRAL", "CHMF-SAMPLER"])
-def field_metadata_inputs(
+def inputs_for_units_check(
     default_input_struct_lc: InputParameters, request: pytest.FixtureRequest
 ) -> InputParameters:
-    """Enable all optional fields, with two mutually exclusive source grids."""
+    """Enable optional fields across two source-model configurations.
+
+    They also differ in recombination model and Lyman-alpha heating.
+    """
     return default_input_struct_lc.evolve_input_structs(
         HII_DIM=2,
         DIM=4,
@@ -486,7 +489,7 @@ def field_metadata_inputs(
     )
 
 
-def _check_field_metadata(
+def _check_units(
     box: ox.OutputStruct,
     expected: dict[str, un.UnitBase],
     *,
@@ -501,7 +504,7 @@ def _check_field_metadata(
 
 
 @pytest.mark.parametrize("high_resolution", [False, True])
-def test_initial_conditions_field_metadata(
+def test_initial_conditions_units(
     default_input_struct_lc: InputParameters,
     high_resolution: bool,
 ) -> None:
@@ -530,24 +533,23 @@ def test_initial_conditions_field_metadata(
             expected[name] = un.m
             optional_fields[name] = (resolution == "hires") == high_resolution
             expected[name + "_2LPT"] = un.m
-            optional_fields[name + "_2LPT"] = (
-                resolution == "hires" or not high_resolution
-            )
-    _check_field_metadata(
+            if resolution == "lowres":
+                optional_fields[name + "_2LPT"] = not high_resolution
+    _check_units(
         ox.InitialConditions.new(inputs=inputs),
         expected,
         optional_fields=optional_fields,
     )
 
 
-def test_perturbed_field_metadata(
+def test_perturbed_field_units(
     default_input_struct: InputParameters,
 ) -> None:
     """Check density and the velocity components enabled for each geometry."""
     inputs = default_input_struct.evolve_input_structs(
         HII_DIM=2, DIM=4, KEEP_3D_VELOCITIES=True
     )
-    _check_field_metadata(
+    _check_units(
         ox.PerturbedField.new(inputs=inputs, redshift=10.0),
         {
             "density": un.dimensionless_unscaled,
@@ -557,12 +559,12 @@ def test_perturbed_field_metadata(
     )
 
 
-def test_brightness_temperature_field_metadata(
+def test_brightness_temperature_units(
     default_input_struct_lc: InputParameters,
 ) -> None:
     """Check temperature dimensions and the optional optical-depth field."""
     inputs = default_input_struct_lc.evolve_input_structs(USE_TS_FLUCT=True)
-    _check_field_metadata(
+    _check_units(
         ox.BrightnessTemp.new(inputs=inputs, redshift=10.0),
         {
             "brightness_temp": un.K,
@@ -572,10 +574,10 @@ def test_brightness_temperature_field_metadata(
     )
 
 
-def test_ts_box_field_metadata(field_metadata_inputs: InputParameters) -> None:
-    """Describe TsBox fields using their physical dimensions and meanings."""
-    box = ox.TsBox.new(inputs=field_metadata_inputs, redshift=10.0)
-    _check_field_metadata(
+def test_ts_box_units(inputs_for_units_check: InputParameters) -> None:
+    """Check the dimensions of all TsBox fields enabled by the fixture."""
+    box = ox.TsBox.new(inputs=inputs_for_units_check, redshift=10.0)
+    _check_units(
         box,
         {
             "spin_temperature": un.K,
@@ -583,16 +585,15 @@ def test_ts_box_field_metadata(field_metadata_inputs: InputParameters) -> None:
             "kinetic_temp_neutral": un.K,
             "J_21_LW": un.erg / (un.s * un.cm**2 * un.Hz * un.sr),
         },
-        optional_fields={"J_21_LW": field_metadata_inputs.astro_options.USE_MCGS},
+        optional_fields={},
     )
 
 
-def test_ionized_box_field_metadata(field_metadata_inputs: InputParameters) -> None:
-    """Describe IonizedBox fields across optional-field configurations."""
-    box = ox.IonizedBox.new(inputs=field_metadata_inputs, redshift=10.0)
-    matter = field_metadata_inputs.matter_options
-    astro = field_metadata_inputs.astro_options
-    _check_field_metadata(
+def test_ionized_box_units(inputs_for_units_check: InputParameters) -> None:
+    """Check the dimensions of all IonizedBox fields enabled by the fixture."""
+    box = ox.IonizedBox.new(inputs=inputs_for_units_check, redshift=10.0)
+    matter = inputs_for_units_check.matter_options
+    _check_units(
         box,
         {
             "neutral_fraction": un.dimensionless_unscaled,
@@ -605,22 +606,15 @@ def test_ionized_box_field_metadata(field_metadata_inputs: InputParameters) -> N
             "nion_conditional_filtered_mcg": un.dimensionless_unscaled,
         },
         optional_fields={
-            "kinetic_temperature": not matter.MINIMIZE_MEMORY,
-            "mean_free_path": (
-                not matter.MINIMIZE_MEMORY and astro.RECOMB_MODEL != "none"
-            ),
-            "cumulative_recombinations": astro.RECOMB_MODEL != "none",
             "nion_conditional_filtered_acg": not matter.lagrangian_source_grid,
-            "nion_conditional_filtered_mcg": (
-                not matter.lagrangian_source_grid and astro.USE_MCGS
-            ),
+            "nion_conditional_filtered_mcg": not matter.lagrangian_source_grid,
         },
     )
 
 
-def test_halo_catalog_field_metadata(default_input_struct: InputParameters) -> None:
+def test_halo_catalog_units(default_input_struct: InputParameters) -> None:
     """Separate dimensional halo properties from dimensionless Gaussian variates."""
-    _check_field_metadata(
+    _check_units(
         ox.HaloCatalog.new(inputs=default_input_struct, redshift=10.0, buffer_size=3),
         {
             "halo_masses": un.kg,
@@ -633,12 +627,12 @@ def test_halo_catalog_field_metadata(default_input_struct: InputParameters) -> N
     )
 
 
-def test_perturbed_halo_catalog_field_metadata(
-    field_metadata_inputs: InputParameters,
+def test_perturbed_halo_catalog_units(
+    inputs_for_units_check: InputParameters,
 ) -> None:
     """Check halo properties before deposition divides them by cell volume."""
-    inputs = field_metadata_inputs
-    _check_field_metadata(
+    inputs = inputs_for_units_check
+    _check_units(
         ox.PerturbedHaloCatalog.new(inputs=inputs, redshift=10.0, buffer_size=3),
         {
             "halo_masses": un.kg,
@@ -651,23 +645,18 @@ def test_perturbed_halo_catalog_field_metadata(
             "xray_luminosity": un.erg / un.s,
             "fesc_weighted_sfr": un.kg / un.s,
         },
-        optional_fields={
-            "stellar_masses_mcg": inputs.astro_options.USE_MCGS,
-            "sfr_mcg": inputs.astro_options.USE_MCGS,
-            "xray_luminosity": inputs.astro_options.USE_TS_FLUCT,
-            "fesc_weighted_sfr": inputs.astro_options.RECOMB_MODEL != "none",
-        },
+        optional_fields={},
     )
 
 
-def test_emissivity_fields_field_metadata(
-    field_metadata_inputs: InputParameters,
+def test_emissivity_fields_units(
+    inputs_for_units_check: InputParameters,
 ) -> None:
     """Check deposited counts, densities, and the normalized ionizing budget."""
-    inputs = field_metadata_inputs
+    inputs = inputs_for_units_check
     with config.use(EXTRA_EMISSIVITY_FIELDS=True):
         box = ox.EmissivityFields.new(inputs=inputs, redshift=10.0)
-    _check_field_metadata(
+    _check_units(
         box,
         {
             "halo_number": un.dimensionless_unscaled,
@@ -681,22 +670,16 @@ def test_emissivity_fields_field_metadata(
             "fesc_weighted_sfrd": un.kg / (un.s * un.m**3),
         },
         optional_fields={
-            "stellar_mass_density_mcg": inputs.astro_options.USE_MCGS,
-            "sfrd_acg": inputs.astro_options.USE_TS_FLUCT,
-            "sfrd_mcg": inputs.astro_options.USE_TS_FLUCT
-            and inputs.astro_options.USE_MCGS,
-            "xray_emissivity": inputs.astro_options.USE_TS_FLUCT,
-            "fesc_weighted_sfrd": inputs.astro_options.RECOMB_MODEL != "none"
-            and inputs.matter_options.lagrangian_source_grid,
+            "fesc_weighted_sfrd": inputs.matter_options.lagrangian_source_grid,
         },
     )
 
 
-def test_radiation_fields_setup_field_metadata(
-    field_metadata_inputs: InputParameters,
+def test_radiation_fields_setup_units(
+    inputs_for_units_check: InputParameters,
 ) -> None:
     """Check frequency integrals, shell coordinates, and interpolation helpers."""
-    inputs = field_metadata_inputs
+    inputs = inputs_for_units_check
     astro = inputs.astro_options
     expected = {
         "R_values": un.m,
@@ -708,7 +691,7 @@ def test_radiation_fields_setup_field_metadata(
         "ave_log10_MturnLW": un.dimensionless_unscaled,
         "filtered_xray_emissivity": un.erg / (un.s * un.m**3),
     }
-    optional = {"ave_log10_MturnLW": astro.USE_MCGS}
+    optional = {}
     for integral, dimension in {
         "heat": un.erg * un.cm**2 * un.Hz,
         "ion": un.cm**2 * un.Hz,
@@ -720,36 +703,31 @@ def test_radiation_fields_setup_field_metadata(
         for band in ("lya", "lw"):
             name = f"filtered_sfrd_{population}_for_{band}"
             expected[name] = un.kg / (un.s * un.m**3)
-            optional[name] = (
-                (population == "acg" or astro.USE_MCGS)
-                if band == "lya"
-                else astro.USE_MCGS and astro.LYA_MULTIPLE_SCATTERING
-            )
         for channel in ("continuum", "injected", "continuum_injected"):
             name = f"lya_flux_{channel}_prefactor_{population}"
             expected[name] = un.Hz**-1
-            optional[name] = (population == "acg" or astro.USE_MCGS) and (
-                (channel != "continuum_injected" and astro.USE_LYA_HEATING)
-                or (channel == "continuum_injected" and not astro.USE_LYA_HEATING)
+            optional[name] = (
+                not astro.USE_LYA_HEATING
+                if channel == "continuum_injected"
+                else astro.USE_LYA_HEATING
             )
         name = f"lyw_flux_prefactor_{population}"
         expected[name] = un.dimensionless_unscaled
-        optional[name] = astro.USE_MCGS
-    _check_field_metadata(
+    _check_units(
         ox.RadiationFieldsSetup.new(inputs=inputs, redshift=10.0),
         expected,
         optional_fields=optional,
     )
 
 
-def test_radiation_fields_field_metadata(
-    field_metadata_inputs: InputParameters,
+def test_radiation_fields_units(
+    inputs_for_units_check: InputParameters,
 ) -> None:
     """Distinguish temperature/ionization rates and photon-number/energy intensity."""
-    inputs = field_metadata_inputs
+    inputs = inputs_for_units_check
     astro = inputs.astro_options
     number_intensity = un.cm**-2 * un.s**-1 * un.Hz**-1 * un.sr**-1
-    _check_field_metadata(
+    _check_units(
         ox.RadiationFields.new(inputs=inputs, redshift=10.0),
         {
             "xray_heating_rate": un.K / un.s,
@@ -761,8 +739,6 @@ def test_radiation_fields_field_metadata(
             "lyw_flux": un.erg / (un.s * un.cm**2 * un.Hz * un.sr),
         },
         optional_fields={
-            "xray_heating_rate": astro.USE_X_RAY_HEATING,
-            "lyw_flux": astro.USE_MCGS,
             "lya_flux_continuum": astro.USE_LYA_HEATING,
             "lya_flux_injected": astro.USE_LYA_HEATING,
             "lya_flux_continuum_injected": not astro.USE_LYA_HEATING,

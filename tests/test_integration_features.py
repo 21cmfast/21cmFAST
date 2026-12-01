@@ -597,6 +597,7 @@ def integration_reference(
 def test_integration_entry_point_checks_physical_power(
     integration_reference: SimpleNamespace, consistent: bool
 ) -> None:
+    """Accept equivalent power units and reject an inconsistent value/unit scale."""
     case = integration_reference
     reference_power = case.powers["spin_temperature"]
     actual_power = reference_power.to(un.mK**2 * un.Mpc**3)
@@ -636,6 +637,7 @@ def test_integration_dimensions_fail_independently_of_numerical_comparison(
 def test_integration_reports_smaller_power_mismatches(
     integration_reference: SimpleNamespace, scale: float, fails: bool
 ) -> None:
+    """Report smaller power discrepancies and fail those above the failure tolerance."""
     case = integration_reference
     case.powers["spin_temperature"] *= scale
     if fails:
@@ -662,6 +664,7 @@ def test_integration_reports_smaller_power_mismatches(
 def test_integration_zero_power_roundoff_is_limited_to_reionization_redshift(
     integration_reference: SimpleNamespace, field: str, tail_power: float, fails: bool
 ) -> None:
+    """Limit the near-zero power allowance to z_reion and its specified magnitude."""
     case = integration_reference
     with h5py.File(case.path, "r+") as reference:
         reference[case.kind][f"power_{field}"][...] = [1.0, 0.0]
@@ -681,6 +684,7 @@ def test_integration_zero_power_roundoff_is_limited_to_reionization_redshift(
 def test_integration_rejects_missing_reference_fields(
     integration_reference: SimpleNamespace, omission: str
 ) -> None:
+    """Reject missing reference powers or k before starting a simulation."""
     case = integration_reference
     with h5py.File(case.path, "r+") as reference:
         group = reference[case.kind]
@@ -696,6 +700,7 @@ def test_integration_rejects_missing_reference_fields(
 def test_integration_rejects_unexpected_reference_power(
     integration_reference: SimpleNamespace,
 ) -> None:
+    """Reject stale reference powers outside the configured field inventory."""
     case = integration_reference
     with h5py.File(case.path, "r+") as reference:
         write_quantity(
@@ -709,6 +714,7 @@ def test_integration_rejects_unexpected_reference_power(
 def test_integration_rejects_missing_simulated_power(
     integration_reference: SimpleNamespace,
 ) -> None:
+    """Fail when a simulation omits a field required by its configuration."""
     case = integration_reference
     del case.powers["spin_temperature"]
     with pytest.raises(AssertionError, match="Simulated power fields"):
@@ -719,6 +725,7 @@ def test_integration_rejects_missing_simulated_power(
 def test_lightcone_rejects_missing_global_reference(
     integration_reference: SimpleNamespace,
 ) -> None:
+    """Require every expected global lightcone reference before simulation starts."""
     case = integration_reference
     with h5py.File(case.path, "r+") as reference:
         del reference["lightcone/global_neutral_fraction"]
@@ -730,6 +737,7 @@ def test_lightcone_rejects_missing_global_reference(
 
 
 def test_comparison_plot_converts_to_reference_units(tmp_path: Path) -> None:
+    """Plot equivalent units consistently and release the Figure after cleanup."""
     from matplotlib.figure import Figure
 
     figure = Figure()
