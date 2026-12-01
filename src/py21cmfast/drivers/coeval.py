@@ -14,8 +14,9 @@ from rich import progress as prg
 from rich.console import Console
 from rich.progress import Progress
 
+import py21cmfast.c_21cmfast as lib
+
 from .. import __version__
-from ..c_21cmfast import lib
 from ..io import h5
 from ..io._compat import current_struct_name
 from ..io.caching import CacheConfig, OutputCache, RunCache
@@ -32,7 +33,11 @@ from ..wrapper.outputs import (
     RadiationFieldsSetup,
     TsBox,
 )
-from ..wrapper.photoncons import _get_photon_nonconservation_data, setup_photon_cons
+from ..wrapper.photoncons import (
+    _get_photon_nonconservation_data,
+    _photoncons_state,
+    setup_photon_cons,
+)
 from . import single_field as sf
 from ._param_config import high_level_func
 
@@ -696,8 +701,9 @@ def generate_coeval(
 
         prev_coeval = coeval
 
-    if lib.photon_cons_allocated:
+    if _photoncons_state.c_memory_allocated:
         lib.FreePhotonConsMemory()
+        _photoncons_state.c_memory_allocated = False
 
 
 def run_coeval(**kwargs) -> list[Coeval]:

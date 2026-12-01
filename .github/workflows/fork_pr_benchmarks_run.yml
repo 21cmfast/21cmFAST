@@ -29,7 +29,7 @@ jobs:
 
       - name: Install Non-Python Dependencies
         run: |
-          conda install pip fftw gsl numba compilers pkg-config
+          conda install -y -c conda-forge pip fftw gsl pkg-config numba compilers llvm-openmp
 
       - name: Install 21cmFAST
         run: |

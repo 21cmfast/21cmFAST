@@ -64,7 +64,7 @@ jobs:
 
       - name: Install Non-Python Dependencies
         run: |
-          conda install pip fftw gsl numba compilers pkg-config
+          conda install -y pip fftw gsl numba compilers pkg-config
 
       - name: Install 21cmFAST
         run: |

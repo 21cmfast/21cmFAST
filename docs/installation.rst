@@ -150,6 +150,13 @@ Debug Mode
 To compile in debug mode (which enables tools like ``valgrind`` and ``gdb`` to give
 useful output), set the ``DEBUG`` environment variable to ``True`` (or ``1``).
 
+Optimisation
+~~~~~~~~~~~~
+By default the C code is compiled with ``-Ofast``. Set ``PY21C_OPT_LEVEL`` to
+``release`` to compile with ``-O3`` and strict IEEE arithmetic instead, or to ``fast``
+to add ``-march=native`` and link-time optimisation (the result then runs only on
+machines like the one that built it).
+
 
 Logging in C-Code
 ~~~~~~~~~~~~~~~~~

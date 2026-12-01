@@ -6,7 +6,15 @@
 #include "OutputStructs.h"
 #include "indexing.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 int ComputeHaloCatalog(float redshift_desc, float redshift, InitialConditions *boxes,
                        random_huge random_seed, HaloCatalog *halos_desc, HaloCatalog *halos);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

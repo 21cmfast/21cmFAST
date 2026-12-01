@@ -40,8 +40,8 @@ There are two main purposes you may want to write some C code:
 21cmFAST currently provides no support for external plugins/extensions. It is entirely
 possible to write your own C code to do whatever you want with the output data, but we
 don't provide any wrapping structure for you to do this, you will need to write your
-own. Internally, 21cmFAST uses the ``cffi`` library to aid the wrapping of the C code into
-Python. You don't need to do the same, though we recommend it. If your desired
+own. Internally, 21cmFAST uses the ``nanobind`` library to wrap the C code for
+Python (see ``src/py21cmfast/src/_wrapper.cpp``). You don't need to do the same. If your desired
 "extension" is something that needs to operate in-between steps of 21cmFAST, you can use
 the generators or single-field fucntions (see :ref:`tutorials/coeval_cubes`) to stop your
 calculation at the desired point, making any modifications to the structures before continuing

@@ -1,6 +1,6 @@
-/*We need to explicitly define the types used by the warpper using ffi.cdef()
-    However, that function does not take directives, so we separate the types here
-*/
+/* The types and globals of the input structures, included only from InputParameters.h (kept
+   separate from the CFFI build, which could not read directives in it). The two paths are
+   fixed-size buffers, so that the binding can copy strings into them. */
 // WARNING: DO NOT #include THIS FILE IN THE C CODE EXCEPT FOR IN InputParameters.h
 
 // MatterOptions enums
@@ -187,8 +187,8 @@ typedef struct ConfigSettings {
     double HALO_CATALOG_MEM_FACTOR;
     bool EXTRA_EMISSIVITY_FIELDS;
 
-    char *external_table_path;
-    char *wisdoms_path;
+    char external_table_path[200];
+    char wisdoms_path[200];
 } ConfigSettings;
 
 /* Previously, we had a few structures spread throughout the code e.g simulation_options_ufunc which
