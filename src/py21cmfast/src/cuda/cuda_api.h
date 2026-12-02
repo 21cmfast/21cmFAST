@@ -82,6 +82,15 @@ typedef struct P21HaloSamplingParams {
     double corr_xray;
 } P21HaloSamplingParams;
 
+/*
+ * Concurrency constraint:
+ *   Concurrent in-process simulations across multiple host threads are NOT
+ *   supported. Several modules rely on 21cmFAST's process-global parameter
+ *   structs (`simulation_options_global`, `astro_params_global`,
+ *   `cosmo_params_global`), a single shared CUDA stream, and cached device
+ *   buffers assuming single-simulation-per-process execution. Use separate
+ *   processes (`multiprocessing` "spawn") for parallel runs.
+ */
 int p21_cuda_is_compiled(void);
 int p21_cuda_is_available(void);
 void p21_cuda_set_enabled(int enabled);

@@ -111,6 +111,7 @@ __device__ static inline void p21_atomic_add_double(double *addr, double val) {
 
 /* Runtime & stats (cuda_runtime.cu) */
 bool p21_cuda_ensure_init(void);
+bool p21_cuda_is_forked_child(void);
 cudaStream_t p21_cuda_stream(void);
 int p21_cuda_current_device(void);
 size_t p21_cuda_total_mem_bytes(void);
@@ -118,6 +119,7 @@ P21CudaStats *p21_cuda_stats_mut(void);
 void p21_cuda_stats_add_d2h(size_t nbytes);
 
 /* Memory pool & DeviceFieldRegistry (cuda_mempool.cu) */
+uint64_t p21_hash_host_bytes(const void *ptr, size_t nbytes);
 void p21_cuda_pool_init(int device_id);
 void *p21_cuda_pool_alloc(size_t nbytes, cudaStream_t stream);
 void p21_cuda_pool_free(void *ptr, cudaStream_t stream);

@@ -354,6 +354,25 @@ __global__ void dndm_inverse_kernel(int nx, int np, double xmin, double xmax, do
 }
 
 /* ==================== Part B: Deterministic Philox4x32-10 PRNG ==================== */
+/*
+ * Counter & stream layout (128-bit counter c0..c3, 64-bit key k0..k1 = seed):
+ *   - c0        : low 32 bits of per-substream block counter
+ *   - c1[23:0]  : high 24 bits of per-substream block counter -> 56-bit block counter
+ *                 (period 2^56 blocks = 2^58 uint32 words per substream per stream)
+ *   - c1[31:24] : 8-bit `substream` ID in [0, 255]; callers MUST keep substream <= 255
+ *                 because `init()` masks `(substream & 0xFFU)` (so 256 would wrap to 0)
+ *   - c2, c3    : 64-bit `stream_id` (cell/halo index in CHMF-SAMPLER kernels)
+ *
+ * Wraparound behavior: incrementing beyond (c0 = 0xFFFFFFFF, c1[23:0] = 0x00FFFFFF)
+ * wraps the 56-bit block counter cleanly back to 0 while preserving `c1[31:24]`
+ * (`substream`) and `(c2, c3)` (`stream_id`). Production CHMF-SAMPLER kernels only
+ * instantiate `kP21PhiloxSubstreamMass = 0` and `kP21PhiloxSubstreamProps = 1`.
+ */
+constexpr uint32_t kP21PhiloxSubstreamMass = 0U;
+constexpr uint32_t kP21PhiloxSubstreamProps = 1U;
+static_assert(kP21PhiloxSubstreamMass <= 0xFFU && kP21PhiloxSubstreamProps <= 0xFFU &&
+                  kP21PhiloxSubstreamMass != kP21PhiloxSubstreamProps,
+              "Philox production substreams must be distinct 8-bit IDs.");
 
 struct P21PhiloxRng {
     uint32_t k0, k1;
@@ -972,7 +991,7 @@ __global__ void sampler_grid_count_kernel(size_t n_cells, SamplerKernelParams p,
     cs.expected_N *= (1.0 - mass_defc);
 
     P21PhiloxRng rng;
-    rng.init(seed, (uint64_t)idx, 0U);
+    rng.init(seed, (uint64_t)idx, kP21PhiloxSubstreamMass);
     int kept = 0;
     stoc_sample_cond_dev(p, cs, rng, false, nullptr, &kept, overflow_flag);
     counts_out[idx] = (uint64_t)kept;
@@ -1001,7 +1020,7 @@ __global__ void sampler_grid_emit_kernel(size_t n_cells, SamplerKernelParams p, 
     cs.expected_N *= (1.0 - mass_defc);
 
     P21PhiloxRng rng;
-    rng.init(seed, (uint64_t)idx, 0U);
+    rng.init(seed, (uint64_t)idx, kP21PhiloxSubstreamMass);
 
     uint64_t write_pos = base_offset + offsets[idx];
     int kept = 0;
@@ -1029,7 +1048,7 @@ __global__ void sampler_grid_emit_kernel(size_t n_cells, SamplerKernelParams p, 
 
     /* Use separate substream=1 for coordinates & property RNG so Pass 1 never needs them. */
     P21PhiloxRng prng;
-    prng.init(seed, (uint64_t)idx, 1U);
+    prng.init(seed, (uint64_t)idx, kP21PhiloxSubstreamProps);
     for (int i = 0; i < kept; ++i) {
         double pt[3];
         rand_in_cell_dev(x, y, z, cell_len, prng, pt);
@@ -1062,7 +1081,7 @@ __global__ void sampler_prog_count_kernel(size_t n_in, SamplerKernelParams p, ui
     setup_cond_state(p, m2, &cs);
 
     P21PhiloxRng rng;
-    rng.init(seed, (uint64_t)idx, 0U);
+    rng.init(seed, (uint64_t)idx, kP21PhiloxSubstreamMass);
     int kept = 0;
     stoc_sample_cond_dev(p, cs, rng, false, nullptr, &kept, overflow_flag);
     counts_out[idx] = (uint64_t)kept;
@@ -1089,7 +1108,7 @@ __global__ void sampler_prog_emit_kernel(size_t n_in, SamplerKernelParams p, uin
     setup_cond_state(p, m2, &cs);
 
     P21PhiloxRng rng;
-    rng.init(seed, (uint64_t)idx, 0U);
+    rng.init(seed, (uint64_t)idx, kP21PhiloxSubstreamMass);
 
     uint64_t write_pos = offsets[idx];
     int kept = 0;
@@ -1127,7 +1146,7 @@ __global__ void sampler_prog_emit_kernel(size_t n_in, SamplerKernelParams p, uin
     const double box_size[3] = {p.boxlen, p.boxlen, p.boxlen_z};
 
     P21PhiloxRng prng;
-    prng.init(seed, (uint64_t)idx, 1U);
+    prng.init(seed, (uint64_t)idx, kP21PhiloxSubstreamProps);
     for (int i = 0; i < kept; ++i) {
         uint64_t dst = write_pos + (uint64_t)i;
         float m_prog = out_masses[dst];

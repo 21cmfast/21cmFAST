@@ -1,3 +1,14 @@
+/*
+ * Radiation fields CUDA backend.
+ *
+ * Concurrency & lifetime model:
+ *   Concurrent in-process simulations across multiple host threads are NOT
+ *   supported (global parameter structs, single shared CUDA stream, and raw
+ *   device pointers copied out of `DeviceRadSetupCache` by `acquire_rad_setup_cache`).
+ *   `g_rad_mu` serializes internal cache lookup + upload within a single
+ *   simulation flow, while external multi-worker parallelism must use separate
+ *   processes (`multiprocessing` "spawn").
+ */
 #include <math.h>
 #include <mutex>
 #include <string.h>
@@ -14,11 +25,24 @@ constexpr int kBlockThreads = 256;
 struct DeviceRadSetupCache {
     const int *key_m_xhii = nullptr;
     const float *inverse_val_host = nullptr;
+    const float *inverse_diff_host = nullptr;
     const double *freq_heat_host = nullptr;
+    const double *freq_heat_diff_host = nullptr;
     const double *freq_ion_host = nullptr;
+    const double *freq_ion_diff_host = nullptr;
     const double *freq_lya_host = nullptr;
+    const double *freq_lya_diff_host = nullptr;
     size_t num_pixels = 0;
     int num_R = 0;
+    uint64_t hash_m_xhii = 0;
+    uint64_t hash_inverse_val = 0;
+    uint64_t hash_inverse_diff = 0;
+    uint64_t hash_freq_heat = 0;
+    uint64_t hash_freq_heat_diff = 0;
+    uint64_t hash_freq_ion = 0;
+    uint64_t hash_freq_ion_diff = 0;
+    uint64_t hash_freq_lya = 0;
+    uint64_t hash_freq_lya_diff = 0;
 
     int *d_m_xhii_low = nullptr;
     float *d_inverse_val = nullptr;
@@ -724,20 +748,46 @@ bool filter_from_existing_kspace(const cufftComplex *d_k_unfilt, int nx, int ny,
     return true;
 }
 
+bool rad_setup_ptrs_valid(const RadiationFieldsSetup *rad_setup, int num_R,
+                          bool require_inverse_diff) {
+    if (!rad_setup || num_R <= 0 || x_int_NXHII < 2) {
+        return false;
+    }
+    if (!rad_setup->m_xHII_low_box || !rad_setup->inverse_val_box ||
+        !rad_setup->freq_int_heat_tbl || !rad_setup->freq_int_heat_tbl_diff ||
+        !rad_setup->freq_int_ion_tbl || !rad_setup->freq_int_ion_tbl_diff ||
+        !rad_setup->freq_int_lya_tbl || !rad_setup->freq_int_lya_tbl_diff) {
+        return false;
+    }
+    if (require_inverse_diff && !rad_setup->inverse_diff) {
+        return false;
+    }
+    return true;
+}
+
 bool upload_setup_entry(RadiationFieldsSetup *rad_setup, size_t n, int num_R,
                         const float *d_prev_xe, bool compute_xhii_on_gpu, cudaStream_t stream,
                         DeviceRadSetupCache *out) {
+    if (!rad_setup_ptrs_valid(rad_setup, num_R, compute_xhii_on_gpu)) {
+        return false;
+    }
     size_t ibytes = n * sizeof(int);
     size_t fbytes = n * sizeof(float);
     size_t tbl_elems = (size_t)x_int_NXHII * (size_t)num_R;
     size_t tbytes = tbl_elems * sizeof(double);
+    size_t diff_tbytes = (size_t)(x_int_NXHII - 1) * (size_t)num_R * sizeof(double);
+    size_t inv_diff_bytes = (size_t)(x_int_NXHII - 1) * sizeof(float);
 
     DeviceRadSetupCache e{};
     e.key_m_xhii = rad_setup->m_xHII_low_box;
     e.inverse_val_host = rad_setup->inverse_val_box;
+    e.inverse_diff_host = rad_setup->inverse_diff;
     e.freq_heat_host = rad_setup->freq_int_heat_tbl;
+    e.freq_heat_diff_host = rad_setup->freq_int_heat_tbl_diff;
     e.freq_ion_host = rad_setup->freq_int_ion_tbl;
+    e.freq_ion_diff_host = rad_setup->freq_int_ion_tbl_diff;
     e.freq_lya_host = rad_setup->freq_int_lya_tbl;
+    e.freq_lya_diff_host = rad_setup->freq_int_lya_tbl_diff;
     e.num_pixels = n;
     e.num_R = num_R;
 
@@ -804,34 +854,79 @@ bool upload_setup_entry(RadiationFieldsSetup *rad_setup, size_t n, int num_R,
         free_setup_entry(&e, stream);
         return false;
     }
+    e.hash_m_xhii = p21_hash_host_bytes(rad_setup->m_xHII_low_box, ibytes);
+    e.hash_inverse_val = p21_hash_host_bytes(rad_setup->inverse_val_box, fbytes);
+    e.hash_inverse_diff = rad_setup->inverse_diff
+                              ? p21_hash_host_bytes(rad_setup->inverse_diff, inv_diff_bytes)
+                              : 0;
+    e.hash_freq_heat = p21_hash_host_bytes(rad_setup->freq_int_heat_tbl, tbytes);
+    e.hash_freq_heat_diff = p21_hash_host_bytes(rad_setup->freq_int_heat_tbl_diff, diff_tbytes);
+    e.hash_freq_ion = p21_hash_host_bytes(rad_setup->freq_int_ion_tbl, tbytes);
+    e.hash_freq_ion_diff = p21_hash_host_bytes(rad_setup->freq_int_ion_tbl_diff, diff_tbytes);
+    e.hash_freq_lya = p21_hash_host_bytes(rad_setup->freq_int_lya_tbl, tbytes);
+    e.hash_freq_lya_diff = p21_hash_host_bytes(rad_setup->freq_int_lya_tbl_diff, diff_tbytes);
     *out = e;
+    return true;
+}
+
+bool rad_setup_entry_matches(const DeviceRadSetupCache &e, const RadiationFieldsSetup *rad_setup,
+                             size_t total, int num_R) {
+    if (!rad_setup_ptrs_valid(rad_setup, num_R, false)) {
+        return false;
+    }
+    if (e.num_pixels != total || e.num_R != num_R ||
+        e.inverse_val_host != rad_setup->inverse_val_box ||
+        e.inverse_diff_host != rad_setup->inverse_diff ||
+        e.freq_heat_host != rad_setup->freq_int_heat_tbl ||
+        e.freq_heat_diff_host != rad_setup->freq_int_heat_tbl_diff ||
+        e.freq_ion_host != rad_setup->freq_int_ion_tbl ||
+        e.freq_ion_diff_host != rad_setup->freq_int_ion_tbl_diff ||
+        e.freq_lya_host != rad_setup->freq_int_lya_tbl ||
+        e.freq_lya_diff_host != rad_setup->freq_int_lya_tbl_diff) {
+        return false;
+    }
+    const size_t ibytes = total * sizeof(int);
+    const size_t fbytes = total * sizeof(float);
+    const size_t tbytes = (size_t)x_int_NXHII * (size_t)num_R * sizeof(double);
+    const size_t diff_tbytes = (size_t)(x_int_NXHII - 1) * (size_t)num_R * sizeof(double);
+    const size_t inv_diff_bytes = (size_t)(x_int_NXHII - 1) * sizeof(float);
+    if (p21_hash_host_bytes(rad_setup->m_xHII_low_box, ibytes) != e.hash_m_xhii ||
+        p21_hash_host_bytes(rad_setup->inverse_val_box, fbytes) != e.hash_inverse_val ||
+        (rad_setup->inverse_diff &&
+         p21_hash_host_bytes(rad_setup->inverse_diff, inv_diff_bytes) != e.hash_inverse_diff) ||
+        p21_hash_host_bytes(rad_setup->freq_int_heat_tbl, tbytes) != e.hash_freq_heat ||
+        p21_hash_host_bytes(rad_setup->freq_int_heat_tbl_diff, diff_tbytes) !=
+            e.hash_freq_heat_diff ||
+        p21_hash_host_bytes(rad_setup->freq_int_ion_tbl, tbytes) != e.hash_freq_ion ||
+        p21_hash_host_bytes(rad_setup->freq_int_ion_tbl_diff, diff_tbytes) !=
+            e.hash_freq_ion_diff ||
+        p21_hash_host_bytes(rad_setup->freq_int_lya_tbl, tbytes) != e.hash_freq_lya ||
+        p21_hash_host_bytes(rad_setup->freq_int_lya_tbl_diff, diff_tbytes) !=
+            e.hash_freq_lya_diff) {
+        return false;
+    }
     return true;
 }
 
 bool acquire_rad_setup_cache(RadiationFieldsSetup *rad_setup, size_t total, int num_R,
                              cudaStream_t stream, DeviceRadSetupCache *setup_out) {
-    bool need_setup_upload = false;
-    {
-        std::lock_guard<std::mutex> lock(g_rad_mu);
-        auto it = g_setup_cache.find(rad_setup->m_xHII_low_box);
-        if (it == g_setup_cache.end() || it->second.num_pixels != total ||
-            it->second.num_R != num_R) {
-            if (it != g_setup_cache.end()) {
-                free_setup_entry(&it->second, stream);
-                g_setup_cache.erase(it);
-            }
-            need_setup_upload = true;
-        } else {
-            *setup_out = it->second;
-        }
+    if (!rad_setup_ptrs_valid(rad_setup, num_R, false)) {
+        return false;
     }
-    if (need_setup_upload) {
-        if (!upload_setup_entry(rad_setup, total, num_R, nullptr, false, stream, setup_out)) {
-            return false;
-        }
-        std::lock_guard<std::mutex> lock(g_rad_mu);
-        g_setup_cache.emplace(rad_setup->m_xHII_low_box, *setup_out);
+    std::lock_guard<std::mutex> lock(g_rad_mu);
+    auto it = g_setup_cache.find(rad_setup->m_xHII_low_box);
+    if (it != g_setup_cache.end() && rad_setup_entry_matches(it->second, rad_setup, total, num_R)) {
+        *setup_out = it->second;
+        return true;
     }
+    if (it != g_setup_cache.end()) {
+        free_setup_entry(&it->second, stream);
+        g_setup_cache.erase(it);
+    }
+    if (!upload_setup_entry(rad_setup, total, num_R, nullptr, false, stream, setup_out)) {
+        return false;
+    }
+    g_setup_cache.emplace(rad_setup->m_xHII_low_box, *setup_out);
     return true;
 }
 
@@ -1133,7 +1228,7 @@ bool finalize_rad_fields_r0(float redshift, size_t total, int use_xray_heat, int
 }  // namespace
 
 void p21_cuda_radiation_invalidate_host_ptr(const void *ptr) {
-    if (!ptr) {
+    if (!ptr || p21_cuda_is_forked_child()) {
         return;
     }
     cudaStream_t stream = p21_cuda_stream();
@@ -1141,8 +1236,10 @@ void p21_cuda_radiation_invalidate_host_ptr(const void *ptr) {
     for (auto it = g_setup_cache.begin(); it != g_setup_cache.end();) {
         const DeviceRadSetupCache &e = it->second;
         if ((const void *)e.key_m_xhii == ptr || (const void *)e.inverse_val_host == ptr ||
-            (const void *)e.freq_heat_host == ptr || (const void *)e.freq_ion_host == ptr ||
-            (const void *)e.freq_lya_host == ptr) {
+            (const void *)e.inverse_diff_host == ptr || (const void *)e.freq_heat_host == ptr ||
+            (const void *)e.freq_heat_diff_host == ptr || (const void *)e.freq_ion_host == ptr ||
+            (const void *)e.freq_ion_diff_host == ptr || (const void *)e.freq_lya_host == ptr ||
+            (const void *)e.freq_lya_diff_host == ptr) {
             DeviceRadSetupCache copy = it->second;
             it = g_setup_cache.erase(it);
             free_setup_entry(&copy, stream);
@@ -1159,6 +1256,9 @@ void p21_cuda_radiation_invalidate_host_ptr(const void *ptr) {
 }
 
 void p21_cuda_radiation_clear(void) {
+    if (p21_cuda_is_forked_child()) {
+        return;
+    }
     cudaStream_t stream = p21_cuda_stream();
     std::lock_guard<std::mutex> lock(g_rad_mu);
     for (auto &kv : g_setup_cache) {
@@ -1229,8 +1329,12 @@ extern "C" int p21_cuda_setup_radiation_mean_xe(TsBox *previous_spin_temp, doubl
 
 extern "C" int p21_cuda_setup_radiation_tables(TsBox *previous_spin_temp,
                                                RadiationFieldsSetup *rad_setup) {
-    if (!previous_spin_temp || !rad_setup || !previous_spin_temp->xray_ionised_fraction ||
-        !rad_setup->m_xHII_low_box || !rad_setup->inverse_val_box || !p21_cuda_get_enabled()) {
+    if (!previous_spin_temp || !previous_spin_temp->xray_ionised_fraction ||
+        !p21_cuda_get_enabled()) {
+        return -1;
+    }
+    int num_R = astro_params_global->N_STEP_TS;
+    if (!rad_setup_ptrs_valid(rad_setup, num_R, true)) {
         return -1;
     }
     if (simulation_options_global->HII_DIM <= 1 || !p21_cuda_ensure_init()) {
@@ -1240,7 +1344,6 @@ extern "C" int p21_cuda_setup_radiation_tables(TsBox *previous_spin_temp,
     size_t total = (size_t)simulation_options_global->HII_DIM *
                    (size_t)simulation_options_global->HII_DIM * (size_t)HII_D_PARA;
     size_t bytes = total * sizeof(float);
-    int num_R = astro_params_global->N_STEP_TS;
     cudaStream_t stream = p21_cuda_stream();
 
     const float *d_prev_xe = (const float *)p21_cuda_registry_get_or_upload(
@@ -1256,19 +1359,9 @@ extern "C" int p21_cuda_setup_radiation_tables(TsBox *previous_spin_temp,
             free_setup_entry(&it->second, stream);
             g_setup_cache.erase(it);
         }
-    }
-
-    DeviceRadSetupCache entry{};
-    if (!upload_setup_entry(rad_setup, total, num_R, d_prev_xe, true, stream, &entry)) {
-        return -1;
-    }
-
-    {
-        std::lock_guard<std::mutex> lock(g_rad_mu);
-        auto it = g_setup_cache.find(rad_setup->m_xHII_low_box);
-        if (it != g_setup_cache.end()) {
-            free_setup_entry(&it->second, stream);
-            g_setup_cache.erase(it);
+        DeviceRadSetupCache entry{};
+        if (!upload_setup_entry(rad_setup, total, num_R, d_prev_xe, true, stream, &entry)) {
+            return -1;
         }
         g_setup_cache.emplace(rad_setup->m_xHII_low_box, entry);
     }

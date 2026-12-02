@@ -5,25 +5,6 @@
 
 #include "cuda_common.cuh"
 
-namespace {
-
-bool g_pool_supported = false;
-#if defined(CUDART_VERSION) && CUDART_VERSION >= 11020
-cudaMemPool_t g_mem_pool = nullptr;
-#endif
-
-struct RegistryEntry {
-    void *d_ptr;
-    size_t nbytes;
-    uint64_t hash;
-    uint64_t lru_tick;
-};
-
-std::mutex g_reg_mu;
-std::unordered_map<const void *, RegistryEntry> g_registry;
-size_t g_registry_bytes = 0;
-uint64_t g_lru_counter = 0;
-
 static inline uint64_t splitmix64(uint64_t x) {
     x += 0x9e3779b97f4a7c15ULL;
     x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
@@ -64,6 +45,25 @@ uint64_t p21_hash_host_bytes(const void *ptr, size_t nbytes) {
     }
     return splitmix64(h0 ^ ((h1 << 17) | (h1 >> 47)) ^ h2 ^ ((h3 << 31) | (h3 >> 33)));
 }
+
+namespace {
+
+bool g_pool_supported = false;
+#if defined(CUDART_VERSION) && CUDART_VERSION >= 11020
+cudaMemPool_t g_mem_pool = nullptr;
+#endif
+
+struct RegistryEntry {
+    void *d_ptr;
+    size_t nbytes;
+    uint64_t hash;
+    uint64_t lru_tick;
+};
+
+std::mutex g_reg_mu;
+std::unordered_map<const void *, RegistryEntry> g_registry;
+size_t g_registry_bytes = 0;
+uint64_t g_lru_counter = 0;
 
 size_t registry_budget_bytes(void) {
     size_t total = p21_cuda_total_mem_bytes();
@@ -320,7 +320,7 @@ bool p21_cuda_registry_put_owned(const void *host_ptr, void *d_buf, size_t nbyte
 extern "C" {
 
 void p21_cuda_invalidate_host_ptr(const void *ptr) {
-    if (!ptr) {
+    if (!ptr || p21_cuda_is_forked_child()) {
         return;
     }
     void *d_old = nullptr;
@@ -343,6 +343,9 @@ void p21_cuda_invalidate_host_ptr(const void *ptr) {
 }
 
 void p21_cuda_registry_clear(void) {
+    if (p21_cuda_is_forked_child()) {
+        return;
+    }
     {
         std::lock_guard<std::mutex> lock(g_reg_mu);
         cudaStream_t stream = p21_cuda_stream();
