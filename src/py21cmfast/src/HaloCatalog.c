@@ -101,8 +101,7 @@ int ComputeHaloCatalog(float redshift_desc, float redshift, InitialConditions *b
             float cuda_delta_r =
                 physconst.l_factor * 2. * simulation_options_global->BOX_LEN / (grid_dim + 0.0);
             size_huge cuda_total_halos = 0;
-            dexm_ctx =
-                p21_cuda_dexm_run(redshift, boxes, M_MIN, cuda_delta_r, &cuda_total_halos);
+            dexm_ctx = p21_cuda_dexm_run(redshift, boxes, M_MIN, cuda_delta_r, &cuda_total_halos);
             if (dexm_ctx != NULL) {
                 if (cuda_total_halos > halos->buffer_size) {
                     p21_cuda_dexm_abort(dexm_ctx);

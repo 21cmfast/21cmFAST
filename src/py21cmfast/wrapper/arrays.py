@@ -474,12 +474,12 @@ class ArrayProxy:
         self.private = f"_{name}"
 
     @overload
-    def __get__(self, obj: None, owner: type | None = ...) -> ArrayProxy:
-        ...
+    def __get__(self, obj: None, owner: type | None = ...) -> ArrayProxy: ...
 
     @overload
-    def __get__(self, obj: OutputStruct, owner: type | None = ...) -> np.ndarray | None:
-        ...
+    def __get__(
+        self, obj: OutputStruct, owner: type | None = ...
+    ) -> np.ndarray | None: ...
 
     def __get__(self, obj, owner=None):
         """Return the array's data, loading it from disk if it has been purged."""

@@ -8,9 +8,9 @@ from typing import Any
 import numpy as np
 import pytest
 from powerbox import get_power
+from py21cmfast.c_21cmfast import ffi, lib
 
 import py21cmfast as p21
-from py21cmfast.c_21cmfast import ffi, lib
 
 requires_cuda_runtime = pytest.mark.skipif(
     lib.p21_cuda_is_compiled() == 0 or lib.p21_cuda_is_available() == 0,
@@ -99,7 +99,9 @@ def test_pr670_3d_minimize_memory_e_integral(tmp_path: Path) -> None:
         resolution=inputs_off.simulation_options.cell_size,
     )
 
-    def _run(inputs: p21.InputParameters, use_cuda: bool, tag: str) -> tuple[p21.LightCone, Any]:
+    def _run(
+        inputs: p21.InputParameters, use_cuda: bool, tag: str
+    ) -> tuple[p21.LightCone, Any]:
         lib.p21_cuda_reset_stats()
         with p21.config.use(USE_CUDA=use_cuda, direc=str(tmp_path / tag)):
             cone = p21.run_lightcone(
@@ -211,8 +213,12 @@ def test_pr670_3d_global_quantities_and_extrema(
     gpu_t21 = np.asarray(gpu_lc.global_quantities["brightness_temp"], dtype=np.float64)
     c_max, c_min = _local_extrema_indices(cpu_t21)
     g_max, g_min = _local_extrema_indices(gpu_t21)
-    assert np.array_equal(g_max, c_max), f"{source_model} maxima mismatch: {g_max} vs {c_max}"
-    assert np.array_equal(g_min, c_min), f"{source_model} minima mismatch: {g_min} vs {c_min}"
+    assert np.array_equal(g_max, c_max), (
+        f"{source_model} maxima mismatch: {g_max} vs {c_max}"
+    )
+    assert np.array_equal(g_min, c_min), (
+        f"{source_model} minima mismatch: {g_min} vs {c_min}"
+    )
     np.testing.assert_allclose(gpu_t21, cpu_t21, rtol=0.0, atol=0.1)
 
     # Global xHI and Ts
@@ -235,8 +241,12 @@ def test_pr670_3d_global_quantities_and_extrema(
     rel_rms = float(np.sqrt(np.mean((g_vox - c_vox) ** 2)) / np.sqrt(np.mean(c_vox**2)))
     assert rel_rms < 5e-3, f"{source_model} voxel rel_rms={rel_rms}"
 
-    ps_c = get_power(c_vox, boxlength=cpu_lc.lightcone_dimensions, bins_upto_boxlen=True)
-    ps_g = get_power(g_vox, boxlength=gpu_lc.lightcone_dimensions, bins_upto_boxlen=True)
+    ps_c = get_power(
+        c_vox, boxlength=cpu_lc.lightcone_dimensions, bins_upto_boxlen=True
+    )
+    ps_g = get_power(
+        g_vox, boxlength=gpu_lc.lightcone_dimensions, bins_upto_boxlen=True
+    )
     assert ps_c.power.shape == ps_g.power.shape
     valid = (
         np.isfinite(ps_c.power)
@@ -245,5 +255,9 @@ def test_pr670_3d_global_quantities_and_extrema(
         & np.isfinite(ps_g.bin_avg)
     )
     assert int(np.sum(valid)) > 0, "Expected >=1 finite aligned power-spectrum k-bin"
-    np.testing.assert_allclose(ps_g.bin_avg[valid], ps_c.bin_avg[valid], rtol=1e-12, atol=1e-12)
-    np.testing.assert_allclose(ps_g.power[valid], ps_c.power[valid], rtol=5e-3, atol=1e-3)
+    np.testing.assert_allclose(
+        ps_g.bin_avg[valid], ps_c.bin_avg[valid], rtol=1e-12, atol=1e-12
+    )
+    np.testing.assert_allclose(
+        ps_g.power[valid], ps_c.power[valid], rtol=5e-3, atol=1e-3
+    )

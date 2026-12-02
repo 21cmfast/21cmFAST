@@ -646,9 +646,9 @@ def setup_radiation_fields(
                         redshift=rad_setup.zpp_avg[i],
                         need_c=False,
                     )
-                    rad_setup.ave_log10_MturnLW[
-                        i
-                    ] = emissivity_fields_interp.log10_mturn_mcg_ave
+                    rad_setup.ave_log10_MturnLW[i] = (
+                        emissivity_fields_interp.log10_mturn_mcg_ave
+                    )
 
         rad_setup.compute(
             redshift=redshift,

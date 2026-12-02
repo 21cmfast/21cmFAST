@@ -10,9 +10,9 @@ from typing import Any
 import numpy as np
 import pytest
 from powerbox import get_power
+from py21cmfast.c_21cmfast import ffi, lib
 
 import py21cmfast as p21
-from py21cmfast.c_21cmfast import ffi, lib
 from py21cmfast.drivers.single_field import setup_radiation_fields
 
 requires_cuda_runtime = pytest.mark.skipif(
@@ -73,7 +73,7 @@ def _make_eulerian_inputs(
     if use_mcgs:
         extra["M_TURN_STELLAR_FEEDBACK"] = 5.0
     if recomb_model != "none":
-        extra["R_BUBBLE_MAX"] = 50.0 if box_len >= 50.0 else box_len
+        extra["R_BUBBLE_MAX"] = min(50.0, box_len)
     if max_redshift is not None:
         extra["Z_HEAT_MAX"] = max_redshift
     if hii_eff_factor is not None:
@@ -123,9 +123,9 @@ def _assert_rel_close(
     atol_scale: float = 1e-4,
 ) -> None:
     """Assert relative RMS and elementwise closeness between GPU and CPU arrays."""
-    assert (
-        gpu.shape == cpu.shape
-    ), f"Shape mismatch for {name}: {gpu.shape} vs {cpu.shape}"
+    assert gpu.shape == cpu.shape, (
+        f"Shape mismatch for {name}: {gpu.shape} vs {cpu.shape}"
+    )
     assert np.all(np.isfinite(gpu)), f"Non-finite values in GPU {name}"
     g64 = gpu.astype(np.float64)
     c64 = cpu.astype(np.float64)
@@ -133,9 +133,9 @@ def _assert_rel_close(
     diff_rms = float(np.sqrt(np.mean((g64 - c64) ** 2)))
     scale = max(cpu_rms, 1e-30)
     if cpu_rms > 0.0:
-        assert (
-            diff_rms / scale < rel_rms_tol
-        ), f"{name}: rel_rms {diff_rms / scale:.3e} >= {rel_rms_tol:.3e}"
+        assert diff_rms / scale < rel_rms_tol, (
+            f"{name}: rel_rms {diff_rms / scale:.3e} >= {rel_rms_tol:.3e}"
+        )
     np.testing.assert_allclose(
         g64, c64, rtol=rtol, atol=atol_scale * scale, err_msg=name
     )

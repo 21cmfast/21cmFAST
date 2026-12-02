@@ -120,13 +120,10 @@ int p21_cuda_update_radiation_fields(float redshift, EmissivityFields *emissivit
                                      double R_star, PerturbedField *perturbed_field,
                                      TsBox *previous_spin_temp, RadiationFieldsSetup *rad_setup,
                                      RadiationFields *radiation_fields);
-int p21_cuda_compute_radiation_shells(float redshift, int n_shells, const int *R_ct_arr,
-                                      double R_star, const double *interp_params,
-                                      EmissivityFields **ef_desc_arr,
-                                      EmissivityFields **ef_prog_arr,
-                                      RadiationFieldsSetup *rad_setup,
-                                      PerturbedField *perturbed_field, TsBox *previous_spin_temp,
-                                      RadiationFields *radiation_fields);
+int p21_cuda_compute_radiation_shells(
+    float redshift, int n_shells, const int *R_ct_arr, double R_star, const double *interp_params,
+    EmissivityFields **ef_desc_arr, EmissivityFields **ef_prog_arr, RadiationFieldsSetup *rad_setup,
+    PerturbedField *perturbed_field, TsBox *previous_spin_temp, RadiationFields *radiation_fields);
 
 int p21_cuda_init_first_ts(TsBox *box, float *dens, float z, double xe_recfast, double tk_recfast,
                            double cT_ad);
@@ -138,7 +135,8 @@ P21CudaEmissivityCtx *p21_cuda_emissivity_begin(
     double redshift, InitialConditions *ini_boxes, PerturbedField *perturbed_field,
     TsBox *previous_spin_temp, IonizedBox *previous_ionize_box, const ScalingConstants *consts,
     double log10_mturn_averages[2], double *min_dens_out, double *max_dens_out);
-int p21_cuda_emissivity_eval_and_finish(P21CudaEmissivityCtx *ctx, const ScalingConstants *ev_consts,
+int p21_cuda_emissivity_eval_and_finish(P21CudaEmissivityCtx *ctx,
+                                        const ScalingConstants *ev_consts,
                                         const P21EmissivityAverages *uhmf_averages,
                                         EmissivityFields *emissivity_fields);
 void p21_cuda_emissivity_abort(P21CudaEmissivityCtx *ctx);
@@ -156,8 +154,7 @@ int p21_cuda_ion_set_fully_neutral(P21CudaIonCtx *ctx, const P21IonBoxParams *pa
 int p21_cuda_ion_prepare_r2c(P21CudaIonCtx *ctx, const P21IonBoxParams *params);
 int p21_cuda_ion_filter_and_extrema(P21CudaIonCtx *ctx, const P21IonBoxParams *params,
                                     const P21IonRadiusSpec *rspec, double *min_dens,
-                                    double *max_dens, double *prev_min_dens,
-                                    double *prev_max_dens);
+                                    double *max_dens, double *prev_min_dens, double *prev_max_dens);
 int p21_cuda_ion_calc_cond_nion(P21CudaIonCtx *ctx, const P21IonBoxParams *params,
                                 P21IonRadiusSpec *rspec, int need_prev_ion);
 int p21_cuda_ion_find_regions(P21CudaIonCtx *ctx, const P21IonBoxParams *params,
@@ -169,15 +166,17 @@ int p21_cuda_ion_global_means(P21CudaIonCtx *ctx, double *global_xH_out, float *
 int p21_cuda_ion_recomb_inhomo(P21CudaIonCtx *ctx, const P21IonBoxParams *params);
 int p21_cuda_ion_finish(P21CudaIonCtx *ctx, const P21IonBoxParams *params, IonizedBox *box);
 void p21_cuda_ion_end(P21CudaIonCtx *ctx);
-int p21_cuda_fill_mhr_table(int nz, float del_z, int ng, double lng_min, float del_lng,
-                            double n_h0, double y_he, double alpha_b_1e4, const double *a_mhr,
+int p21_cuda_fill_mhr_table(int nz, float del_z, int ng, double lng_min, float del_lng, double n_h0,
+                            double y_he, double alpha_b_1e4, const double *a_mhr,
                             const double *c_mhr, const double *beta_mhr, double *rr_table_out);
 
 /* Phase 3: Lagrangian emissivity, PerturbedHaloCatalog, DEXM-ESF, dNdM tables & fast sampler */
-P21CudaLagEmissCtx *p21_cuda_lag_emissivity_begin(
-    double redshift, InitialConditions *ini_boxes, TsBox *previous_spin_temp,
-    IonizedBox *previous_ionize_box, const ScalingConstants *consts, int need_integral,
-    double log10_mturn_averages[2], double *min_dens_out, double *max_dens_out);
+P21CudaLagEmissCtx *p21_cuda_lag_emissivity_begin(double redshift, InitialConditions *ini_boxes,
+                                                  TsBox *previous_spin_temp,
+                                                  IonizedBox *previous_ionize_box,
+                                                  const ScalingConstants *consts, int need_integral,
+                                                  double log10_mturn_averages[2],
+                                                  double *min_dens_out, double *max_dens_out);
 int p21_cuda_lag_emissivity_add_halos(P21CudaLagEmissCtx *ctx, InitialConditions *ini_boxes,
                                       HaloCatalog *halos, const ScalingConstants *consts);
 int p21_cuda_lag_emissivity_add_integral(P21CudaLagEmissCtx *ctx, InitialConditions *ini_boxes,

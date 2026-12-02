@@ -180,11 +180,8 @@ void p21_cuda_get_stats(P21CudaStats *out);
 void p21_cuda_cleanup(void);
 void p21_cuda_invalidate_host_ptr(const void *ptr);
 void p21_cuda_registry_clear(void);
-int p21_cuda_compute_radiation_shells(float redshift, int n_shells, const int *R_ct_arr,
-                                      double R_star, const double *interp_params,
-                                      EmissivityFields **ef_desc_arr,
-                                      EmissivityFields **ef_prog_arr,
-                                      RadiationFieldsSetup *rad_setup,
-                                      PerturbedField *perturbed_field, TsBox *previous_spin_temp,
-                                      RadiationFields *radiation_fields);
+int p21_cuda_compute_radiation_shells(
+    float redshift, int n_shells, const int *R_ct_arr, double R_star, const double *interp_params,
+    EmissivityFields **ef_desc_arr, EmissivityFields **ef_prog_arr, RadiationFieldsSetup *rad_setup,
+    PerturbedField *perturbed_field, TsBox *previous_spin_temp, RadiationFields *radiation_fields);
 /*-----------------------*/

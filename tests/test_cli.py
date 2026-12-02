@@ -7,11 +7,11 @@ from types import SimpleNamespace
 
 import h5py
 import pytest
+from py21cmfast.c_21cmfast import lib
 from rich.console import Console
 
 from py21cmfast import Coeval, GlobalEvolution, LightCone, cli, config
 from py21cmfast._templates import create_params_from_template
-from py21cmfast.c_21cmfast import lib
 from py21cmfast.cli import Parameters, ParameterSelection, RunParams, _run_setup, app
 from py21cmfast.io.h5 import load_high_level_simulation, read_output_struct
 

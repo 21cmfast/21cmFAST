@@ -11,9 +11,9 @@ from time import perf_counter
 from typing import Any
 
 import numpy as np
+from py21cmfast.c_21cmfast import ffi, lib
 
 import py21cmfast as p21
-from py21cmfast.c_21cmfast import ffi, lib
 from py21cmfast.drivers._global_initialization import (
     _GlobalInitManagerSingleton as manager,
 )

@@ -167,9 +167,8 @@ void free_MHR() {
     return;
 }
 
-int p21_get_mhr_rr_table(const double **rr_table_out, int *nz_out, int *ng_out,
-                         double *del_z_out, double *lng_min_out, double *del_lng_out,
-                         int *generation_out) {
+int p21_get_mhr_rr_table(const double **rr_table_out, int *nz_out, int *ng_out, double *del_z_out,
+                         double *lng_min_out, double *del_lng_out, int *generation_out) {
     if (!mhr_initialized) {
         return 0;
     }

@@ -15,9 +15,7 @@ void p21_cuda_set_enabled(int enabled) { g_p21_cuda_enabled = enabled ? 1 : 0; }
 
 int p21_cuda_get_enabled(void) { return g_p21_cuda_enabled; }
 
-void p21_cuda_set_fast_halo_sampler(int enabled) {
-    g_p21_cuda_fast_halo_sampler = enabled ? 1 : 0;
-}
+void p21_cuda_set_fast_halo_sampler(int enabled) { g_p21_cuda_fast_halo_sampler = enabled ? 1 : 0; }
 
 int p21_cuda_get_fast_halo_sampler(void) { return g_p21_cuda_fast_halo_sampler; }
 
@@ -99,13 +97,10 @@ int p21_cuda_update_radiation_fields(float redshift, EmissivityFields *emissivit
     return -1;
 }
 
-int p21_cuda_compute_radiation_shells(float redshift, int n_shells, const int *R_ct_arr,
-                                      double R_star, const double *interp_params,
-                                      EmissivityFields **ef_desc_arr,
-                                      EmissivityFields **ef_prog_arr,
-                                      RadiationFieldsSetup *rad_setup,
-                                      PerturbedField *perturbed_field, TsBox *previous_spin_temp,
-                                      RadiationFields *radiation_fields) {
+int p21_cuda_compute_radiation_shells(
+    float redshift, int n_shells, const int *R_ct_arr, double R_star, const double *interp_params,
+    EmissivityFields **ef_desc_arr, EmissivityFields **ef_prog_arr, RadiationFieldsSetup *rad_setup,
+    PerturbedField *perturbed_field, TsBox *previous_spin_temp, RadiationFields *radiation_fields) {
     (void)redshift;
     (void)n_shells;
     (void)R_ct_arr;
@@ -160,7 +155,8 @@ P21CudaEmissivityCtx *p21_cuda_emissivity_begin(
     return NULL;
 }
 
-int p21_cuda_emissivity_eval_and_finish(P21CudaEmissivityCtx *ctx, const ScalingConstants *ev_consts,
+int p21_cuda_emissivity_eval_and_finish(P21CudaEmissivityCtx *ctx,
+                                        const ScalingConstants *ev_consts,
                                         const P21EmissivityAverages *uhmf_averages,
                                         EmissivityFields *emissivity_fields) {
     (void)ctx;
@@ -258,7 +254,8 @@ int p21_cuda_ion_set_ionized_temps(P21CudaIonCtx *ctx, const P21IonBoxParams *pa
     return -1;
 }
 
-int p21_cuda_ion_global_means(P21CudaIonCtx *ctx, double *global_xH_out, float *global_gamma12_out) {
+int p21_cuda_ion_global_means(P21CudaIonCtx *ctx, double *global_xH_out,
+                              float *global_gamma12_out) {
     (void)ctx;
     (void)global_xH_out;
     (void)global_gamma12_out;
@@ -280,8 +277,8 @@ int p21_cuda_ion_finish(P21CudaIonCtx *ctx, const P21IonBoxParams *params, Ioniz
 
 void p21_cuda_ion_end(P21CudaIonCtx *ctx) { (void)ctx; }
 
-int p21_cuda_fill_mhr_table(int nz, float del_z, int ng, double lng_min, float del_lng,
-                            double n_h0, double y_he, double alpha_b_1e4, const double *a_mhr,
+int p21_cuda_fill_mhr_table(int nz, float del_z, int ng, double lng_min, float del_lng, double n_h0,
+                            double y_he, double alpha_b_1e4, const double *a_mhr,
                             const double *c_mhr, const double *beta_mhr, double *rr_table_out) {
     (void)nz;
     (void)del_z;
@@ -298,10 +295,12 @@ int p21_cuda_fill_mhr_table(int nz, float del_z, int ng, double lng_min, float d
     return -1;
 }
 
-P21CudaLagEmissCtx *p21_cuda_lag_emissivity_begin(
-    double redshift, InitialConditions *ini_boxes, TsBox *previous_spin_temp,
-    IonizedBox *previous_ionize_box, const ScalingConstants *consts, int need_integral,
-    double log10_mturn_averages[2], double *min_dens_out, double *max_dens_out) {
+P21CudaLagEmissCtx *p21_cuda_lag_emissivity_begin(double redshift, InitialConditions *ini_boxes,
+                                                  TsBox *previous_spin_temp,
+                                                  IonizedBox *previous_ionize_box,
+                                                  const ScalingConstants *consts, int need_integral,
+                                                  double log10_mturn_averages[2],
+                                                  double *min_dens_out, double *max_dens_out) {
     (void)redshift;
     (void)ini_boxes;
     (void)previous_spin_temp;

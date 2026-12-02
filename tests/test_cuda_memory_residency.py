@@ -5,15 +5,14 @@ from __future__ import annotations
 import ctypes
 import gc
 import multiprocessing as mp
-import tempfile
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pytest
+from py21cmfast.c_21cmfast import ffi, lib
 
 import py21cmfast as p21
-from py21cmfast.c_21cmfast import ffi, lib
 from py21cmfast.drivers.single_field import setup_radiation_fields
 from py21cmfast.lightconers import RectilinearLightconer
 
@@ -77,24 +76,38 @@ def test_inplace_host_mutation_and_aba_pointer_reuse(tmp_path: Path) -> None:
     with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "gpu")):
         ic = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
         pt1 = p21.perturb_field(
-            redshift=10.0, inputs=inputs, initial_conditions=ic, regenerate=True, write=False
+            redshift=10.0,
+            inputs=inputs,
+            initial_conditions=ic,
+            regenerate=True,
+            write=False,
         )
         # Mutate IC arrays in-place without calling p21_cuda_invalidate_host_ptr
         ic.lowres_vx[:] *= -1.0
         ic.hires_density[2, 3, 4] += 3.0
         inv_before = _get_stats().registry_invalidations
         pt_gpu_mut = p21.perturb_field(
-            redshift=10.0, inputs=inputs, initial_conditions=ic, regenerate=True, write=False
+            redshift=10.0,
+            inputs=inputs,
+            initial_conditions=ic,
+            regenerate=True,
+            write=False,
         )
         assert _get_stats().registry_invalidations > inv_before
 
     with p21.config.use(USE_CUDA=False, direc=str(tmp_path / "cpu")):
         pt_cpu_mut = p21.perturb_field(
-            redshift=10.0, inputs=inputs, initial_conditions=ic, regenerate=True, write=False
+            redshift=10.0,
+            inputs=inputs,
+            initial_conditions=ic,
+            regenerate=True,
+            write=False,
         )
 
     assert not np.allclose(pt_gpu_mut.density, pt1.density)
-    np.testing.assert_allclose(pt_gpu_mut.density, pt_cpu_mut.density, rtol=5e-4, atol=5e-4)
+    np.testing.assert_allclose(
+        pt_gpu_mut.density, pt_cpu_mut.density, rtol=5e-4, atol=5e-4
+    )
 
     # Explicit ABA pointer-reuse test: allocate two numpy arrays at exact same virtual address
     # (or copy new contents into same buffer without invalidation).
@@ -102,19 +115,33 @@ def test_inplace_host_mutation_and_aba_pointer_reuse(tmp_path: Path) -> None:
     saved = ic.hires_density.copy()
     with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "aba")):
         _ = p21.perturb_field(
-            redshift=9.0, inputs=inputs, initial_conditions=ic, regenerate=True, write=False
+            redshift=9.0,
+            inputs=inputs,
+            initial_conditions=ic,
+            regenerate=True,
+            write=False,
         )
         # Restore original data at exact same pointer address
         np.copyto(ic.hires_density, saved)
         assert ic.hires_density.ctypes.data == arr_addr
         pt_aba_gpu = p21.perturb_field(
-            redshift=9.0, inputs=inputs, initial_conditions=ic, regenerate=True, write=False
+            redshift=9.0,
+            inputs=inputs,
+            initial_conditions=ic,
+            regenerate=True,
+            write=False,
         )
     with p21.config.use(USE_CUDA=False, direc=str(tmp_path / "aba_cpu")):
         pt_aba_cpu = p21.perturb_field(
-            redshift=9.0, inputs=inputs, initial_conditions=ic, regenerate=True, write=False
+            redshift=9.0,
+            inputs=inputs,
+            initial_conditions=ic,
+            regenerate=True,
+            write=False,
         )
-    np.testing.assert_allclose(pt_aba_gpu.density, pt_aba_cpu.density, rtol=5e-4, atol=5e-4)
+    np.testing.assert_allclose(
+        pt_aba_gpu.density, pt_aba_cpu.density, rtol=5e-4, atol=5e-4
+    )
 
 
 @requires_cuda_runtime
@@ -126,20 +153,38 @@ def test_rad_setup_reuse_after_cpu_mutation(tmp_path: Path) -> None:
 
     with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "prep")):
         ic = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
-        pf1 = p21.perturb_field(redshift=z1, inputs=inputs, initial_conditions=ic, write=False)
-        pf2 = p21.perturb_field(redshift=z2, inputs=inputs, initial_conditions=ic, write=False)
+        pf1 = p21.perturb_field(
+            redshift=z1, inputs=inputs, initial_conditions=ic, write=False
+        )
+        pf2 = p21.perturb_field(
+            redshift=z2, inputs=inputs, initial_conditions=ic, write=False
+        )
         ef1 = p21.compute_emissivity_fields(
-            redshift=z1, perturbed_field=pf1, initial_conditions=ic, inputs=inputs, write=False
+            redshift=z1,
+            perturbed_field=pf1,
+            initial_conditions=ic,
+            inputs=inputs,
+            write=False,
         )
         ef2 = p21.compute_emissivity_fields(
-            redshift=z2, perturbed_field=pf2, initial_conditions=ic, inputs=inputs, write=False
+            redshift=z2,
+            perturbed_field=pf2,
+            initial_conditions=ic,
+            inputs=inputs,
+            write=False,
         )
 
     rng = np.random.default_rng(7)
     ts1 = p21.TsBox.new(inputs=inputs, redshift=z0)
-    ts1.set("xray_ionised_fraction", rng.uniform(1e-4, 2e-3, size=(16, 16, 16)).astype(np.float32))
+    ts1.set(
+        "xray_ionised_fraction",
+        rng.uniform(1e-4, 2e-3, size=(16, 16, 16)).astype(np.float32),
+    )
     ts2 = p21.TsBox.new(inputs=inputs, redshift=z1)
-    ts2.set("xray_ionised_fraction", rng.uniform(5e-2, 2e-1, size=(16, 16, 16)).astype(np.float32))
+    ts2.set(
+        "xray_ionised_fraction",
+        rng.uniform(5e-2, 2e-1, size=(16, 16, 16)).astype(np.float32),
+    )
 
     # Step 1: Populate g_setup_cache on GPU at z1 with ts1
     with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "gpu1")):
@@ -285,9 +330,24 @@ def test_rad_setup_reuse_after_cpu_mutation(tmp_path: Path) -> None:
 def test_parameter_sweeps_cpu_gpu_alternation_and_cleanup(tmp_path: Path) -> None:
     """Verify consecutive cosmo/astro parameter changes, CPU/GPU alternation, and repeated cleanup."""
     configs = [
-        {"omm": 0.27, "f_star10": -1.4, "hii_filter": "spherical-tophat", "recomb_model": "inhomogeneous"},
-        {"omm": 0.34, "f_star10": -1.0, "hii_filter": "sharp-k", "recomb_model": "homogeneous"},
-        {"omm": 0.31, "f_star10": -1.2, "hii_filter": "gaussian", "recomb_model": "none"},
+        {
+            "omm": 0.27,
+            "f_star10": -1.4,
+            "hii_filter": "spherical-tophat",
+            "recomb_model": "inhomogeneous",
+        },
+        {
+            "omm": 0.34,
+            "f_star10": -1.0,
+            "hii_filter": "sharp-k",
+            "recomb_model": "homogeneous",
+        },
+        {
+            "omm": 0.31,
+            "f_star10": -1.2,
+            "hii_filter": "gaussian",
+            "recomb_model": "none",
+        },
     ]
 
     lib.p21_cuda_cleanup()
@@ -301,9 +361,13 @@ def test_parameter_sweeps_cpu_gpu_alternation_and_cleanup(tmp_path: Path) -> Non
             cosmo=inputs.cosmo_params.cosmo,
         )
         with p21.config.use(USE_CUDA=False, direc=str(tmp_path / f"cpu_{i}")):
-            cpu_lc = p21.run_lightcone(inputs=inputs, lightconer=lc_spec, regenerate=True, write=False)
+            cpu_lc = p21.run_lightcone(
+                inputs=inputs, lightconer=lc_spec, regenerate=True, write=False
+            )
         with p21.config.use(USE_CUDA=True, direc=str(tmp_path / f"gpu_{i}")):
-            gpu_lc = p21.run_lightcone(inputs=inputs, lightconer=lc_spec, regenerate=True, write=False)
+            gpu_lc = p21.run_lightcone(
+                inputs=inputs, lightconer=lc_spec, regenerate=True, write=False
+            )
 
         for gkey in ("brightness_temp", "neutral_fraction", "spin_temperature"):
             np.testing.assert_allclose(
@@ -319,9 +383,13 @@ def test_parameter_sweeps_cpu_gpu_alternation_and_cleanup(tmp_path: Path) -> Non
         lib.p21_cuda_registry_clear()
         lib.p21_cuda_cleanup()
         lib.p21_cuda_cleanup()  # idempotent second cleanup
-        inputs = _make_small_inputs(seed=4300 + cycle, use_ts_fluct=False, recomb_model="none")
+        inputs = _make_small_inputs(
+            seed=4300 + cycle, use_ts_fluct=False, recomb_model="none"
+        )
         with p21.config.use(USE_CUDA=True, direc=str(tmp_path / f"cycle_{cycle}")):
-            cv = p21.run_coeval(inputs=inputs, out_redshifts=[8.0], regenerate=True, write=False)[0]
+            cv = p21.run_coeval(
+                inputs=inputs, out_redshifts=[8.0], regenerate=True, write=False
+            )[0]
             assert np.all(np.isfinite(cv.brightness_temp))
 
 
@@ -362,21 +430,47 @@ def test_cufft_plan_cache_eviction_and_layouts(tmp_path: Path) -> None:
             recomb_model="none",
         )
         with p21.config.use(USE_CUDA=True, direc=str(tmp_path / f"g_{idx}")):
-            ic = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
-            pt = p21.perturb_field(redshift=9.0, inputs=inputs, initial_conditions=ic, regenerate=True, write=False)
+            ic = p21.compute_initial_conditions(
+                inputs=inputs, regenerate=True, write=False
+            )
+            pt = p21.perturb_field(
+                redshift=9.0,
+                inputs=inputs,
+                initial_conditions=ic,
+                regenerate=True,
+                write=False,
+            )
             assert np.all(np.isfinite(pt.density))
 
     st = _get_stats()
-    assert st.cufft_plan_misses > 32, f"Expected >32 plan misses, got {st.cufft_plan_misses}"
-    assert st.cufft_plan_evictions > 0, "Expected cuFFT LRU evictions (>32 distinct plans)"
+    assert st.cufft_plan_misses > 32, (
+        f"Expected >32 plan misses, got {st.cufft_plan_misses}"
+    )
+    assert st.cufft_plan_evictions > 0, (
+        "Expected cuFFT LRU evictions (>32 distinct plans)"
+    )
 
     # Re-run first shape after eviction and verify parity with CPU
-    inp0 = _make_small_inputs(seed=4400, dim=16, hii_dim=8, ncf=1.0, use_ts_fluct=False, recomb_model="none")
+    inp0 = _make_small_inputs(
+        seed=4400, dim=16, hii_dim=8, ncf=1.0, use_ts_fluct=False, recomb_model="none"
+    )
     with p21.config.use(USE_CUDA=False, direc=str(tmp_path / "cpu0")):
         ic0 = p21.compute_initial_conditions(inputs=inp0, regenerate=True, write=False)
-        cpu_pt0 = p21.perturb_field(redshift=9.0, inputs=inp0, initial_conditions=ic0, regenerate=True, write=False)
+        cpu_pt0 = p21.perturb_field(
+            redshift=9.0,
+            inputs=inp0,
+            initial_conditions=ic0,
+            regenerate=True,
+            write=False,
+        )
     with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "gpu0")):
-        gpu_pt0 = p21.perturb_field(redshift=9.0, inputs=inp0, initial_conditions=ic0, regenerate=True, write=False)
+        gpu_pt0 = p21.perturb_field(
+            redshift=9.0,
+            inputs=inp0,
+            initial_conditions=ic0,
+            regenerate=True,
+            write=False,
+        )
     np.testing.assert_allclose(gpu_pt0.density, cpu_pt0.density, rtol=5e-4, atol=5e-4)
 
 
@@ -387,18 +481,38 @@ def test_registry_budget_eviction_and_correctness(tmp_path: Path) -> None:
     # here we test explicit eviction correctness via many distinct PerturbedField outputs in memory.
     lib.p21_cuda_cleanup()
     lib.p21_cuda_reset_stats()
-    inputs = _make_small_inputs(seed=4500, dim=64, hii_dim=32, use_ts_fluct=False, recomb_model="none")
+    inputs = _make_small_inputs(
+        seed=4500, dim=64, hii_dim=32, use_ts_fluct=False, recomb_model="none"
+    )
     kept = []
     with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "reg_evict")):
         ic = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
         for z in np.linspace(15.0, 6.0, 12):
             kept.append(
-                p21.perturb_field(redshift=float(z), inputs=inputs, initial_conditions=ic, regenerate=True, write=False)
+                p21.perturb_field(
+                    redshift=float(z),
+                    inputs=inputs,
+                    initial_conditions=ic,
+                    regenerate=True,
+                    write=False,
+                )
             )
     with p21.config.use(USE_CUDA=False, direc=str(tmp_path / "reg_cpu")):
-        cpu_pt = p21.perturb_field(redshift=15.0, inputs=inputs, initial_conditions=ic, regenerate=True, write=False)
+        cpu_pt = p21.perturb_field(
+            redshift=15.0,
+            inputs=inputs,
+            initial_conditions=ic,
+            regenerate=True,
+            write=False,
+        )
     with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "reg_gpu_recheck")):
-        gpu_pt = p21.perturb_field(redshift=15.0, inputs=inputs, initial_conditions=ic, regenerate=True, write=False)
+        gpu_pt = p21.perturb_field(
+            redshift=15.0,
+            inputs=inputs,
+            initial_conditions=ic,
+            regenerate=True,
+            write=False,
+        )
     np.testing.assert_allclose(gpu_pt.density, cpu_pt.density, rtol=5e-4, atol=5e-4)
     del kept
     gc.collect()
@@ -408,12 +522,17 @@ def test_registry_budget_eviction_and_correctness(tmp_path: Path) -> None:
 def test_low_vram_clean_fallback_and_no_crash(tmp_path: Path) -> None:
     """Consume almost all free VRAM temporarily and confirm clean error/fallback without segfault."""
     cudart = ctypes.CDLL("libcudart.so.12")
-    cudart.cudaMemGetInfo.argtypes = [ctypes.POINTER(ctypes.c_size_t), ctypes.POINTER(ctypes.c_size_t)]
+    cudart.cudaMemGetInfo.argtypes = [
+        ctypes.POINTER(ctypes.c_size_t),
+        ctypes.POINTER(ctypes.c_size_t),
+    ]
     cudart.cudaMalloc.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_size_t]
     cudart.cudaFree.argtypes = [ctypes.c_void_p]
 
     lib.p21_cuda_cleanup()
-    inputs = _make_small_inputs(seed=4600, dim=64, hii_dim=32, use_ts_fluct=False, recomb_model="none")
+    inputs = _make_small_inputs(
+        seed=4600, dim=64, hii_dim=32, use_ts_fluct=False, recomb_model="none"
+    )
     # Initialize CUDA context first
     with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "warmup")):
         _ = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
@@ -427,11 +546,15 @@ def test_low_vram_clean_fallback_and_no_crash(tmp_path: Path) -> None:
     hog_bytes = max(0, int(free_b.value) - 16 * 1024 * 1024)
     rc = cudart.cudaMalloc(ctypes.byref(hog_ptr), ctypes.c_size_t(hog_bytes))
     if rc != 0:
-        pytest.skip(f"Could not allocate VRAM hog buffer of {hog_bytes} bytes (rc={rc})")
+        pytest.skip(
+            f"Could not allocate VRAM hog buffer of {hog_bytes} bytes (rc={rc})"
+        )
 
     try:
         with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "low_vram")):
-            ic = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
+            ic = p21.compute_initial_conditions(
+                inputs=inputs, regenerate=True, write=False
+            )
             assert np.all(np.isfinite(ic.hires_density))
     finally:
         cudart.cudaFree(hog_ptr)
@@ -440,22 +563,33 @@ def test_low_vram_clean_fallback_and_no_crash(tmp_path: Path) -> None:
 
     with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "recover")):
         lib.p21_cuda_reset_stats()
-        ic_ok = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
+        ic_ok = p21.compute_initial_conditions(
+            inputs=inputs, regenerate=True, write=False
+        )
         assert np.all(np.isfinite(ic_ok.hires_density))
         assert _get_stats().ic_runs == 1
 
 
 def _mp_worker(args: tuple[int, str]) -> dict[str, Any]:
     seed, cache_dir = args
+    from py21cmfast.c_21cmfast import ffi as ffi_w
+    from py21cmfast.c_21cmfast import lib as lib_w
+
     import py21cmfast as p21_w
-    from py21cmfast.c_21cmfast import ffi as ffi_w, lib as lib_w
 
     inputs = p21_w.InputParameters(random_seed=seed).evolve_input_structs(
-        DIM=24, HII_DIM=12, BOX_LEN=48.0, N_THREADS=1, USE_TS_FLUCT=False, RECOMB_MODEL="none"
+        DIM=24,
+        HII_DIM=12,
+        BOX_LEN=48.0,
+        N_THREADS=1,
+        USE_TS_FLUCT=False,
+        RECOMB_MODEL="none",
     )
     with p21_w.config.use(USE_CUDA=True, direc=cache_dir):
         lib_w.p21_cuda_reset_stats()
-        cv = p21_w.run_coeval(inputs=inputs, out_redshifts=[9.0], regenerate=True, write=False)[0]
+        cv = p21_w.run_coeval(
+            inputs=inputs, out_redshifts=[9.0], regenerate=True, write=False
+        )[0]
         st = ffi_w.new("P21CudaStats *")
         lib_w.p21_cuda_get_stats(st)
         out = {
@@ -485,14 +619,20 @@ def _probe_then_fork_spawn_worker(tmp_dir: str, seed: int, out_q: Any) -> None:
     """Run in a clean non-daemonic spawn child: call ONLY p21_cuda_is_available(), then fork()."""
     try:
         # Delayed import inside worker keeps parent runtime state isolated cleanly.
+        from py21cmfast.c_21cmfast import ffi as ffi_w
+        from py21cmfast.c_21cmfast import lib as lib_w
+
         import py21cmfast as p21_w
-        from py21cmfast.c_21cmfast import ffi as ffi_w, lib as lib_w
 
         assert lib_w.p21_cuda_is_available() == 1
-        inputs_w = _make_small_inputs(seed=seed, dim=24, hii_dim=12, use_ts_fluct=False, recomb_model="none")
+        inputs_w = _make_small_inputs(
+            seed=seed, dim=24, hii_dim=12, use_ts_fluct=False, recomb_model="none"
+        )
         with p21_w.config.use(USE_CUDA=False, direc=f"{tmp_dir}/probe_cpu_ref"):
             cpu_ic = p21_w.compute_initial_conditions(
-                inputs=inputs_w.evolve_input_structs(N_THREADS=1), regenerate=True, write=False
+                inputs=inputs_w.evolve_input_structs(N_THREADS=1),
+                regenerate=True,
+                write=False,
             )
             ref_hires = np.array(cpu_ic.hires_density, copy=True)
 
@@ -505,7 +645,9 @@ def _probe_then_fork_spawn_worker(tmp_dir: str, seed: int, out_q: Any) -> None:
                 lib_w.p21_cuda_reset_stats()
                 st_pre = ffi_w.new("P21CudaStats *")
                 lib_w.p21_cuda_get_stats(st_pre)
-                with p21_w.config.use(USE_CUDA=True, direc=f"{tmp_dir}/probe_fork_child"):
+                with p21_w.config.use(
+                    USE_CUDA=True, direc=f"{tmp_dir}/probe_fork_child"
+                ):
                     ic_c = p21_w.compute_initial_conditions(
                         inputs=inputs_w.evolve_input_structs(N_THREADS=1),
                         regenerate=True,
@@ -538,7 +680,9 @@ def _probe_then_fork_spawn_worker(tmp_dir: str, seed: int, out_q: Any) -> None:
         if proc.is_alive():
             proc.kill()
             proc.join(timeout=5)
-        assert proc.exitcode == 0, f"Probe-fork child crashed/timed out with exitcode={proc.exitcode}"
+        assert proc.exitcode == 0, (
+            f"Probe-fork child crashed/timed out with exitcode={proc.exitcode}"
+        )
         status, payload = q.get(timeout=5)
         assert status == "ok", f"Probe-fork child raised: {payload}"
         assert payload["avail"] == 0
@@ -572,19 +716,33 @@ def test_fork_after_cuda_init_behavior(tmp_path: Path) -> None:
     assert probe_res["avail"] == 0 and probe_res["ic_runs_post"] == 0
 
     # Prepare deterministic CPU references in parent before parent CUDA init
-    inputs = _make_small_inputs(seed=4800, dim=24, hii_dim=12, use_ts_fluct=False, recomb_model="none")
+    inputs = _make_small_inputs(
+        seed=4800, dim=24, hii_dim=12, use_ts_fluct=False, recomb_model="none"
+    )
     child_inputs = inputs.evolve_input_structs(N_THREADS=1)
     with p21.config.use(USE_CUDA=False, direc=str(tmp_path / "cpu_ref")):
-        cpu_ic = p21.compute_initial_conditions(inputs=child_inputs, regenerate=True, write=False)
+        cpu_ic = p21.compute_initial_conditions(
+            inputs=child_inputs, regenerate=True, write=False
+        )
         cpu_pt = p21.perturb_field(
-            redshift=10.0, inputs=child_inputs, initial_conditions=cpu_ic, regenerate=True, write=False
+            redshift=10.0,
+            inputs=child_inputs,
+            initial_conditions=cpu_ic,
+            regenerate=True,
+            write=False,
         )
         cpu_hires_ref = np.array(cpu_ic.hires_density, copy=True)
         cpu_pt_ref = np.array(cpu_pt.density, copy=True)
     with p21.config.use(USE_CUDA=False, direc=str(tmp_path / "parent_cpu_ref")):
-        p_cpu_ic = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
+        p_cpu_ic = p21.compute_initial_conditions(
+            inputs=inputs, regenerate=True, write=False
+        )
         p_cpu_pt = p21.perturb_field(
-            redshift=10.0, inputs=inputs, initial_conditions=p_cpu_ic, regenerate=True, write=False
+            redshift=10.0,
+            inputs=inputs,
+            initial_conditions=p_cpu_ic,
+            regenerate=True,
+            write=False,
         )
         parent_cpu_pt_ref = np.array(p_cpu_pt.density, copy=True)
 
@@ -630,7 +788,9 @@ def test_fork_after_cuda_init_behavior(tmp_path: Path) -> None:
                             "ic_before": int(st_before.ic_runs),
                             "ic_after": int(st_after.ic_runs),
                             "perturb_after": int(st_after.perturb_runs),
-                            "hires_max_diff": float(np.max(np.abs(child_hires - cpu_hires_ref))),
+                            "hires_max_diff": float(
+                                np.max(np.abs(child_hires - cpu_hires_ref))
+                            ),
                             "pt_max_diff": float(np.max(np.abs(child_pt - cpu_pt_ref))),
                         },
                     )
@@ -644,7 +804,9 @@ def test_fork_after_cuda_init_behavior(tmp_path: Path) -> None:
         if proc.is_alive():
             proc.kill()
             proc.join(timeout=5)
-        assert proc.exitcode == 0, f"Forked child ({tag}) crashed/timed out with exitcode={proc.exitcode}"
+        assert proc.exitcode == 0, (
+            f"Forked child ({tag}) crashed/timed out with exitcode={proc.exitcode}"
+        )
         status, detail = q.get(timeout=5)
         assert status == "ok", f"Forked child ({tag}) failed: {detail}"
         assert detail["avail_before"] == 0
@@ -660,9 +822,15 @@ def test_fork_after_cuda_init_behavior(tmp_path: Path) -> None:
     assert lib.p21_cuda_is_available() == 1
     lib.p21_cuda_reset_stats()
     with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "parent_after_fork")):
-        p_ic = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
+        p_ic = p21.compute_initial_conditions(
+            inputs=inputs, regenerate=True, write=False
+        )
         p_pt = p21.perturb_field(
-            redshift=10.0, inputs=inputs, initial_conditions=p_ic, regenerate=True, write=False
+            redshift=10.0,
+            inputs=inputs,
+            initial_conditions=p_ic,
+            regenerate=True,
+            write=False,
         )
     st_parent = _get_stats()
     assert st_parent.ic_runs >= 1 and st_parent.perturb_runs >= 1
@@ -674,6 +842,8 @@ def test_fork_after_cuda_init_behavior(tmp_path: Path) -> None:
     _run_fork_child("child_after_cleanup")
     assert lib.p21_cuda_is_available() == 1
     lib.p21_cuda_reset_stats()
-    with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "parent_after_cleanup_fork")):
+    with p21.config.use(
+        USE_CUDA=True, direc=str(tmp_path / "parent_after_cleanup_fork")
+    ):
         _ = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
     assert _get_stats().ic_runs >= 1

@@ -14,10 +14,10 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from py21cmfast.c_21cmfast import ffi, lib
 from scipy import stats
 
 import py21cmfast as p21
-from py21cmfast.c_21cmfast import ffi, lib
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SAMPLER_CU = REPO_ROOT / "src" / "py21cmfast" / "src" / "cuda" / "cuda_sampler.cu"
@@ -30,7 +30,10 @@ def _code_sha() -> str:
         return env_sha
     try:
         return subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True, stderr=subprocess.DEVNULL
+            ["git", "rev-parse", "HEAD"],
+            cwd=REPO_ROOT,
+            text=True,
+            stderr=subprocess.DEVNULL,
         ).strip()
     except Exception:  # noqa: BLE001
         return "unknown"
@@ -65,9 +68,7 @@ def philox4x32_10_ref(
 def extract_p21_philox_struct(sampler_path: Path, out_header: Path) -> str:
     """Extract struct P21PhiloxRng directly from cuda_sampler.cu."""
     text = sampler_path.read_text()
-    m = re.search(
-        r"struct P21PhiloxRng\s*\{.*?\n\};", text, flags=re.DOTALL
-    )
+    m = re.search(r"struct P21PhiloxRng\s*\{.*?\n\};", text, flags=re.DOTALL)
     if not m:
         raise RuntimeError(f"Could not locate struct P21PhiloxRng in {sampler_path}")
     snippet = m.group(0) + "\n"
@@ -190,11 +191,19 @@ def test_kats(cdll: ctypes.CDLL) -> dict[str, Any]:
     ]
     rng = np.random.default_rng(20261202)
     n_rand = 1000
-    rand_ctrs = rng.integers(0, 2**32, size=(n_rand, 4), dtype=np.uint64).astype(np.uint32)
-    rand_keys = rng.integers(0, 2**32, size=(n_rand, 2), dtype=np.uint64).astype(np.uint32)
+    rand_ctrs = rng.integers(0, 2**32, size=(n_rand, 4), dtype=np.uint64).astype(
+        np.uint32
+    )
+    rand_keys = rng.integers(0, 2**32, size=(n_rand, 2), dtype=np.uint64).astype(
+        np.uint32
+    )
 
-    all_ctrs = np.vstack([np.array([x[0] for x in official], dtype=np.uint32), rand_ctrs])
-    all_keys = np.vstack([np.array([x[1] for x in official], dtype=np.uint32), rand_keys])
+    all_ctrs = np.vstack(
+        [np.array([x[0] for x in official], dtype=np.uint32), rand_ctrs]
+    )
+    all_keys = np.vstack(
+        [np.array([x[1] for x in official], dtype=np.uint32), rand_keys]
+    )
     out = np.zeros_like(all_ctrs)
     rc = cdll.p21_val_philox_kat(all_ctrs, all_keys, out, len(all_ctrs))
     assert rc == 0
@@ -204,12 +213,16 @@ def test_kats(cdll: ctypes.CDLL) -> dict[str, Any]:
         got = tuple(int(v) for v in out[i])
         ref = philox4x32_10_ref(*ctr, *key)
         assert ref == exp, f"Reference mismatch on KAT {i}"
-        official_matches.append({"ctr": ctr, "key": key, "expected": exp, "got": got, "match": got == exp})
+        official_matches.append(
+            {"ctr": ctr, "key": key, "expected": exp, "got": got, "match": got == exp}
+        )
 
     rand_mismatches = 0
     for j in range(n_rand):
         idx = 3 + j
-        ref = philox4x32_10_ref(*[int(v) for v in all_ctrs[idx]], *[int(v) for v in all_keys[idx]])
+        ref = philox4x32_10_ref(
+            *[int(v) for v in all_ctrs[idx]], *[int(v) for v in all_keys[idx]]
+        )
         got = tuple(int(v) for v in out[idx])
         if got != ref:
             rand_mismatches += 1
@@ -219,7 +232,9 @@ def test_kats(cdll: ctypes.CDLL) -> dict[str, Any]:
         "official_all_match": all(x["match"] for x in official_matches),
         "official_details": official_matches,
         "random_1000_mismatches": rand_mismatches,
-        "status": "PASS" if (all(x["match"] for x in official_matches) and rand_mismatches == 0) else "FAIL",
+        "status": "PASS"
+        if (all(x["match"] for x in official_matches) and rand_mismatches == 0)
+        else "FAIL",
     }
 
 
@@ -234,14 +249,29 @@ def test_repro_streams_carries_geometry(cdll: ctypes.CDLL) -> dict[str, Any]:
 
     out_a = np.zeros(n_streams * n_blocks * 4, dtype=np.uint32)
     out_b = np.zeros_like(out_a)
-    assert cdll.p21_val_philox_streams(seeds, stream_ids, substreams, n_streams, n_blocks, 256, out_a, None) == 0
-    assert cdll.p21_val_philox_streams(seeds, stream_ids, substreams, n_streams, n_blocks, 256, out_b, None) == 0
+    assert (
+        cdll.p21_val_philox_streams(
+            seeds, stream_ids, substreams, n_streams, n_blocks, 256, out_a, None
+        )
+        == 0
+    )
+    assert (
+        cdll.p21_val_philox_streams(
+            seeds, stream_ids, substreams, n_streams, n_blocks, 256, out_b, None
+        )
+        == 0
+    )
     reproducible = bool(np.array_equal(out_a, out_b))
 
     geom_results = {}
     for bd in (32, 64, 128, 512, 1024):
         out_g = np.zeros_like(out_a)
-        assert cdll.p21_val_philox_streams(seeds, stream_ids, substreams, n_streams, n_blocks, bd, out_g, None) == 0
+        assert (
+            cdll.p21_val_philox_streams(
+                seeds, stream_ids, substreams, n_streams, n_blocks, bd, out_g, None
+            )
+            == 0
+        )
         geom_results[str(bd)] = bool(np.array_equal(out_a, out_g))
 
     # Check uniqueness of 128-bit output blocks across all 4096 streams * 8 blocks = 32768 blocks
@@ -253,7 +283,12 @@ def test_repro_streams_carries_geometry(cdll: ctypes.CDLL) -> dict[str, Any]:
     seeds_257 = np.full(257, 424242, dtype=np.uint64)
     sids_257 = np.full(257, 17, dtype=np.uint64)
     out_sub = np.zeros(257 * 4 * 4, dtype=np.uint32)
-    assert cdll.p21_val_philox_streams(seeds_257, sids_257, sub_257, 257, 4, 128, out_sub, None) == 0
+    assert (
+        cdll.p21_val_philox_streams(
+            seeds_257, sids_257, sub_257, 257, 4, 128, out_sub, None
+        )
+        == 0
+    )
     out_sub_r = out_sub.reshape(257, 16)
     unique_0_255 = len({tuple(out_sub_r[i].tolist()) for i in range(256)})
     sub256_collides_sub0 = bool(np.array_equal(out_sub_r[256], out_sub_r[0]))
@@ -263,7 +298,12 @@ def test_repro_streams_carries_geometry(cdll: ctypes.CDLL) -> dict[str, Any]:
     id_long = np.array([0, 1, (1 << 40) + 7], dtype=np.uint64)
     sub_long = np.array([0, 0, 1], dtype=np.uint32)
     w_long = np.zeros(3 * 2048 * 4, dtype=np.uint32)
-    assert cdll.p21_val_philox_streams(s_long, id_long, sub_long, 3, 2048, 32, w_long, None) == 0
+    assert (
+        cdll.p21_val_philox_streams(
+            s_long, id_long, sub_long, 3, 2048, 32, w_long, None
+        )
+        == 0
+    )
     w_long = w_long.reshape(3, -1).astype(np.float64) / 2**32
     corr_01 = float(np.corrcoef(w_long[0], w_long[1])[0, 1])
     corr_02 = float(np.corrcoef(w_long[0], w_long[2])[0, 1])
@@ -273,16 +313,36 @@ def test_repro_streams_carries_geometry(cdll: ctypes.CDLL) -> dict[str, Any]:
     c1_base = sub << 24
     cw = np.zeros(4 * 4, dtype=np.uint32)
     cc = np.zeros(4 * 4, dtype=np.uint32)
-    assert cdll.p21_val_philox_counter_steps(0xFFFFFFFE, c1_base | 0x00000005, 0x11223344, 0x55667788, 123, 456, 4, cw, cc) == 0
+    assert (
+        cdll.p21_val_philox_counter_steps(
+            0xFFFFFFFE,
+            c1_base | 0x00000005,
+            0x11223344,
+            0x55667788,
+            123,
+            456,
+            4,
+            cw,
+            cc,
+        )
+        == 0
+    )
     cc_r = cc.reshape(4, 4)
     carry_ok = (
-        tuple(int(x) for x in cc_r[0]) == (0xFFFFFFFF, c1_base | 5, 0x11223344, 0x55667788)
-        and tuple(int(x) for x in cc_r[1]) == (0x00000000, c1_base | 6, 0x11223344, 0x55667788)
-        and tuple(int(x) for x in cc_r[2]) == (0x00000001, c1_base | 6, 0x11223344, 0x55667788)
+        tuple(int(x) for x in cc_r[0])
+        == (0xFFFFFFFF, c1_base | 5, 0x11223344, 0x55667788)
+        and tuple(int(x) for x in cc_r[1])
+        == (0x00000000, c1_base | 6, 0x11223344, 0x55667788)
+        and tuple(int(x) for x in cc_r[2])
+        == (0x00000001, c1_base | 6, 0x11223344, 0x55667788)
     )
     # Also verify bitwise match against Random123 ref for carry steps
-    ref_step0 = philox4x32_10_ref(0xFFFFFFFE, c1_base | 5, 0x11223344, 0x55667788, 123, 456)
-    ref_step2 = philox4x32_10_ref(0x00000000, c1_base | 6, 0x11223344, 0x55667788, 123, 456)
+    ref_step0 = philox4x32_10_ref(
+        0xFFFFFFFE, c1_base | 5, 0x11223344, 0x55667788, 123, 456
+    )
+    ref_step2 = philox4x32_10_ref(
+        0x00000000, c1_base | 6, 0x11223344, 0x55667788, 123, 456
+    )
     carry_kat_ok = (
         tuple(int(x) for x in cw.reshape(4, 4)[0]) == ref_step0
         and tuple(int(x) for x in cw.reshape(4, 4)[2]) == ref_step2
@@ -291,11 +351,23 @@ def test_repro_streams_carries_geometry(cdll: ctypes.CDLL) -> dict[str, Any]:
     # Wraparound at c0=0xFFFFFFFF, c1=(sub<<24)|0x00FFFFFF
     ww = np.zeros(2 * 4, dtype=np.uint32)
     wc = np.zeros(2 * 4, dtype=np.uint32)
-    assert cdll.p21_val_philox_counter_steps(0xFFFFFFFF, c1_base | 0x00FFFFFF, 0xCAFEBABE, 0xDEADBEEF, 7, 9, 2, ww, wc) == 0
+    assert (
+        cdll.p21_val_philox_counter_steps(
+            0xFFFFFFFF, c1_base | 0x00FFFFFF, 0xCAFEBABE, 0xDEADBEEF, 7, 9, 2, ww, wc
+        )
+        == 0
+    )
     wc_r = wc.reshape(2, 4)
-    wrap_preserves_substream_and_sid = (
-        tuple(int(x) for x in wc_r[0]) == (0x00000000, c1_base | 0x00000000, 0xCAFEBABE, 0xDEADBEEF)
-        and tuple(int(x) for x in wc_r[1]) == (0x00000001, c1_base | 0x00000000, 0xCAFEBABE, 0xDEADBEEF)
+    wrap_preserves_substream_and_sid = tuple(int(x) for x in wc_r[0]) == (
+        0x00000000,
+        c1_base | 0x00000000,
+        0xCAFEBABE,
+        0xDEADBEEF,
+    ) and tuple(int(x) for x in wc_r[1]) == (
+        0x00000001,
+        c1_base | 0x00000000,
+        0xCAFEBABE,
+        0xDEADBEEF,
     )
 
     all_ok = (
@@ -337,7 +409,13 @@ def test_distributions(cdll: ctypes.CDLL) -> dict[str, Any]:
     hist, _ = np.histogram(u, bins=1000, range=(0.0, 1.0))
     chi2_u, p_chi2_u = stats.chisquare(hist)
     ks_u = stats.kstest(u[::10], "uniform")
-    u_ok = in_bounds and abs(u.mean() - 0.5) < 5e-4 and abs(u.var() - 1.0 / 12.0) < 5e-4 and p_chi2_u > 1e-4 and ks_u.pvalue > 1e-4
+    u_ok = (
+        in_bounds
+        and abs(u.mean() - 0.5) < 5e-4
+        and abs(u.var() - 1.0 / 12.0) < 5e-4
+        and p_chi2_u > 1e-4
+        and ks_u.pvalue > 1e-4
+    )
 
     # 2. Gaussian: 10^6 draws
     n_threads_g = 1000
@@ -375,7 +453,13 @@ def test_distributions(cdll: ctypes.CDLL) -> dict[str, Any]:
         above_bound = bool(np.all(gt >= a_eff))
         mean_diff = float(abs(gt.mean() - dist.mean()))
         std_diff = float(abs(gt.std() - dist.std()))
-        ok_a = above_bound and bool(np.all(np.isfinite(gt))) and ks_t.pvalue > 1e-4 and mean_diff < 0.02 and std_diff < 0.02
+        ok_a = (
+            above_bound
+            and bool(np.all(np.isfinite(gt)))
+            and ks_t.pvalue > 1e-4
+            and mean_diff < 0.02
+            and std_diff < 0.02
+        )
         if a < 0.0:
             # Note explicitly that ugaussian_tail(a<0) returns half-normal (>=0), not truncated at a<0
             tail_results[f"a={a}"] = {
@@ -400,7 +484,25 @@ def test_distributions(cdll: ctypes.CDLL) -> dict[str, Any]:
     # 4. Poisson across small, boundary (29.999 vs 30.001), medium, large lambda
     poisson_results = {}
     poisson_ok = True
-    lambdas = [0.0, 1e-4, 0.1, 1.0, 5.0, 15.0, 29.5, 29.999, 30.0, 30.001, 50.0, 100.0, 500.0, 1e3, 1e4, 1e5, 1e6]
+    lambdas = [
+        0.0,
+        1e-4,
+        0.1,
+        1.0,
+        5.0,
+        15.0,
+        29.5,
+        29.999,
+        30.0,
+        30.001,
+        50.0,
+        100.0,
+        500.0,
+        1e3,
+        1e4,
+        1e5,
+        1e6,
+    ]
     for lam in lambdas:
         n_t = 500
         d_t = 1000  # 500,000 draws
@@ -409,7 +511,10 @@ def test_distributions(cdll: ctypes.CDLL) -> dict[str, Any]:
         nonneg = bool(np.all(pk >= 0))
         if lam == 0.0:
             ok_l = nonneg and bool(np.all(pk == 0))
-            poisson_results["lam=0.0"] = {"all_zero": ok_l, "status": "PASS" if ok_l else "FAIL"}
+            poisson_results["lam=0.0"] = {
+                "all_zero": ok_l,
+                "status": "PASS" if ok_l else "FAIL",
+            }
         else:
             m = float(pk.mean())
             v = float(pk.var(ddof=1))
@@ -423,8 +528,13 @@ def test_distributions(cdll: ctypes.CDLL) -> dict[str, Any]:
                 hi_k = int(stats.poisson.ppf(1.0 - 1e-4, lam)) + 1
                 edges = np.arange(lo_k, hi_k + 2) - 0.5
                 # Merge tails
-                counts = np.bincount(np.clip(pk, lo_k, hi_k) - lo_k, minlength=hi_k - lo_k + 1).astype(np.float64)
-                probs = np.array([stats.poisson.pmf(k, lam) for k in range(lo_k, hi_k + 1)], dtype=np.float64)
+                counts = np.bincount(
+                    np.clip(pk, lo_k, hi_k) - lo_k, minlength=hi_k - lo_k + 1
+                ).astype(np.float64)
+                probs = np.array(
+                    [stats.poisson.pmf(k, lam) for k in range(lo_k, hi_k + 1)],
+                    dtype=np.float64,
+                )
                 probs[0] += stats.poisson.cdf(lo_k - 1, lam) if lo_k > 0 else 0.0
                 probs[-1] += stats.poisson.sf(hi_k, lam)
                 exp_counts = probs * pk.size
@@ -444,13 +554,22 @@ def test_distributions(cdll: ctypes.CDLL) -> dict[str, Any]:
                         obs_f.pop()
                         exp_f.pop()
                     chi2_p, p_p = stats.chisquare(obs_f, exp_f)
-                    pval_note = {"chi2": float(chi2_p), "chi2_pval": float(p_p), "bins": len(obs_f)}
+                    pval_note = {
+                        "chi2": float(chi2_p),
+                        "chi2_pval": float(p_p),
+                        "bins": len(obs_f),
+                    }
                     ok_dist = p_p > 1e-4
                 else:
                     ok_dist = True
             else:
                 ok_dist = True
-            ok_l = nonneg and (z_mean < 4.5) and (0.97 < disp < 1.03 if lam >= 0.01 else True) and ok_dist
+            ok_l = (
+                nonneg
+                and (z_mean < 4.5)
+                and (0.97 < disp < 1.03 if lam >= 0.01 else True)
+                and ok_dist
+            )
             poisson_results[f"lam={lam}"] = {
                 "mean": m,
                 "var": v,
@@ -466,14 +585,22 @@ def test_distributions(cdll: ctypes.CDLL) -> dict[str, Any]:
     for label, lam in (("neg_lam", -5.0), ("tiny_lam", 1e-12)):
         pk = np.empty(1000, dtype=np.int32)
         assert cdll.p21_val_sample_poisson(0, 0, lam, 10, 100, pk) == 0
-        extremes[label] = {"min": int(pk.min()), "max": int(pk.max()), "all_nonneg": bool(np.all(pk >= 0))}
+        extremes[label] = {
+            "min": int(pk.min()),
+            "max": int(pk.max()),
+            "all_nonneg": bool(np.all(pk >= 0)),
+        }
     # Seed 0 and UINT64_MAX
     s_ext = np.array([0, 0xFFFFFFFFFFFFFFFF], dtype=np.uint64)
     id_ext = np.array([0, 0xFFFFFFFFFFFFFFFF], dtype=np.uint64)
     sub_ext = np.array([0, 255], dtype=np.uint32)
     w_ext = np.zeros(2 * 4 * 4, dtype=np.uint32)
-    assert cdll.p21_val_philox_streams(s_ext, id_ext, sub_ext, 2, 4, 32, w_ext, None) == 0
-    extremes["seed_0_and_u64max_ok"] = bool(not np.all(w_ext[:16] == 0) and not np.all(w_ext[16:] == 0))
+    assert (
+        cdll.p21_val_philox_streams(s_ext, id_ext, sub_ext, 2, 4, 32, w_ext, None) == 0
+    )
+    extremes["seed_0_and_u64max_ok"] = bool(
+        not np.all(w_ext[:16] == 0) and not np.all(w_ext[16:] == 0)
+    )
 
     return {
         "uniform_1e7": {
@@ -497,8 +624,14 @@ def test_distributions(cdll: ctypes.CDLL) -> dict[str, Any]:
             "expected_abs_gt_4": exp_tail4,
             "status": "PASS" if g_ok else "FAIL",
         },
-        "gaussian_tail": {"results": tail_results, "status": "PASS" if tail_ok else "FAIL"},
-        "poisson": {"results": poisson_results, "status": "PASS" if poisson_ok else "FAIL"},
+        "gaussian_tail": {
+            "results": tail_results,
+            "status": "PASS" if tail_ok else "FAIL",
+        },
+        "poisson": {
+            "results": poisson_results,
+            "status": "PASS" if poisson_ok else "FAIL",
+        },
         "extremes": extremes,
     }
 
@@ -525,12 +658,35 @@ def test_count_emit_and_seed_audit() -> dict[str, Any]:
                 USE_TS_FLUCT=False,
                 RECOMB_MODEL="none",
             )
-            with p21.config.use(USE_CUDA=True, CUDA_FAST_HALO_SAMPLER=True, direc=str(Path(td) / m)):
+            with p21.config.use(
+                USE_CUDA=True, CUDA_FAST_HALO_SAMPLER=True, direc=str(Path(td) / m)
+            ):
                 lib.p21_cuda_reset_stats()
-                ics = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
-                desc = p21.determine_halo_catalog(redshift=10.5, initial_conditions=ics, inputs=inputs, regenerate=True, write=False)
-                prog = p21.determine_halo_catalog(redshift=11.5, initial_conditions=ics, descendant_halos=desc, inputs=inputs, regenerate=True, write=False)
-                desc2 = p21.determine_halo_catalog(redshift=10.5, initial_conditions=ics, inputs=inputs, regenerate=True, write=False)
+                ics = p21.compute_initial_conditions(
+                    inputs=inputs, regenerate=True, write=False
+                )
+                desc = p21.determine_halo_catalog(
+                    redshift=10.5,
+                    initial_conditions=ics,
+                    inputs=inputs,
+                    regenerate=True,
+                    write=False,
+                )
+                prog = p21.determine_halo_catalog(
+                    redshift=11.5,
+                    initial_conditions=ics,
+                    descendant_halos=desc,
+                    inputs=inputs,
+                    regenerate=True,
+                    write=False,
+                )
+                desc2 = p21.determine_halo_catalog(
+                    redshift=10.5,
+                    initial_conditions=ics,
+                    inputs=inputs,
+                    regenerate=True,
+                    write=False,
+                )
                 st = ffi.new("P21CudaStats *")
                 lib.p21_cuda_get_stats(st)
             repro = (
@@ -545,7 +701,13 @@ def test_count_emit_and_seed_audit() -> dict[str, Any]:
                 and np.all(np.isfinite(prog.get("halo_coords")))
                 and np.all(np.isfinite(prog.get("star_rng")))
             )
-            ok_m = repro and finite_ok and int(st.halo_sampler_runs) >= 3 and int(desc.n_halos) > 0 and int(prog.n_halos) > 0
+            ok_m = (
+                repro
+                and finite_ok
+                and int(st.halo_sampler_runs) >= 3
+                and int(desc.n_halos) > 0
+                and int(prog.n_halos) > 0
+            )
             method_res[m] = {
                 "desc_n_halos": int(desc.n_halos),
                 "prog_n_halos": int(prog.n_halos),
@@ -567,7 +729,11 @@ def test_count_emit_and_seed_audit() -> dict[str, Any]:
         "seed_mapping_audit": {
             "source_location": "src/py21cmfast/src/Stochasticity.c:1129,1161,1165",
             "formula": "effective_seed = seed + (unsigned long long)(redshift * 1000)",
-            "example_collision_seed_z": {"pair_1": [seed1, z1, eff1], "pair_2": [seed2, z2, eff2], "collide": eff1 == eff2},
+            "example_collision_seed_z": {
+                "pair_1": [seed1, z1, eff1],
+                "pair_2": [seed2, z2, eff2],
+                "collide": eff1 == eff2,
+            },
             "note": "Inherited from upstream CPU GSL seeding; sub-0.001 redshift steps or (seed+1000, z-1.0) share effective seed.",
         },
         "status": "PASS" if all_ok else "FAIL",
@@ -612,7 +778,9 @@ def main() -> None:
         "overall_status": "PASS" if overall else "FAIL",
     }
     out_path.write_text(json.dumps(payload, indent=2) + "\n")
-    print(f"PHILOX_VALIDATION overall_status={payload['overall_status']} wrote {out_path}")
+    print(
+        f"PHILOX_VALIDATION overall_status={payload['overall_status']} wrote {out_path}"
+    )
     assert overall, "Philox validation failed; inspect JSON report for details."
 
 

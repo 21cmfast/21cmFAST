@@ -243,16 +243,16 @@ void fill_freqint_tables(double zp, RadiationFieldsSetup *rad_setup, ScalingCons
 #pragma omp for
                 for (R_ct = 0; R_ct < num_R; R_ct++) {
                     if (astro_options_global->USE_MCGS) {
-                        lower_limits[R_ct] = fmax(
-                            nu_tau_one_mcg(zp, rad_setup->zpp_avg[R_ct], rad_setup->x_e_ave_zp,
-                                           log10(sc->mturn_acg_homogeneous),
-                                           rad_setup->ave_log10_MturnLW[R_ct], sc),
-                            (astro_params_global->NU_X_THRESH) * physconst.eV_to_Hz);
+                        lower_limits[R_ct] =
+                            fmax(nu_tau_one_mcg(zp, rad_setup->zpp_avg[R_ct], rad_setup->x_e_ave_zp,
+                                                log10(sc->mturn_acg_homogeneous),
+                                                rad_setup->ave_log10_MturnLW[R_ct], sc),
+                                 (astro_params_global->NU_X_THRESH) * physconst.eV_to_Hz);
                     } else {
-                        lower_limits[R_ct] = fmax(
-                            nu_tau_one_acg(zp, rad_setup->zpp_avg[R_ct], rad_setup->x_e_ave_zp,
-                                           log10(sc->mturn_acg_homogeneous), sc),
-                            (astro_params_global->NU_X_THRESH) * physconst.eV_to_Hz);
+                        lower_limits[R_ct] =
+                            fmax(nu_tau_one_acg(zp, rad_setup->zpp_avg[R_ct], rad_setup->x_e_ave_zp,
+                                                log10(sc->mturn_acg_homogeneous), sc),
+                                 (astro_params_global->NU_X_THRESH) * physconst.eV_to_Hz);
                     }
                 }
             }
@@ -269,14 +269,14 @@ void fill_freqint_tables(double zp, RadiationFieldsSetup *rad_setup, ScalingCons
     num_threads(simulation_options_global -> N_THREADS)
         {
 #pragma omp for
-            // In TauX we integrate Nion from zpp to zp using the LW turnover mass at zp (pretending its
-            // at zpp)
+            // In TauX we integrate Nion from zpp to zp using the LW turnover mass at zp (pretending
+            // its at zpp)
             for (R_ct = 0; R_ct < astro_params_global->N_STEP_TS; R_ct++) {
                 // TODO: At the moment, inhomogeneous reionization feedback cannot be accounted in
                 // SpinTemperatureBox.c,
                 //      see https://github.com/21cmfast/21cmFAST/issues/470. Thus, we use the
-                //      homogeneous (feedback-free) ACG turnover mass. It is important to remember to
-                //      fix this when issue #470 is fixed!
+                //      homogeneous (feedback-free) ACG turnover mass. It is important to remember
+                //      to fix this when issue #470 is fixed!
                 if (astro_options_global->USE_MCGS) {
                     lower_int_limit =
                         fmax(nu_tau_one_mcg(zp, rad_setup->zpp_avg[R_ct], rad_setup->x_e_ave_zp,
@@ -322,7 +322,8 @@ void fill_freqint_tables(double zp, RadiationFieldsSetup *rad_setup, ScalingCons
 // separating the inverse diff loop to prevent a race on different R_ct (shouldn't matter)
 #pragma omp for
             for (x_e_ct = 0; x_e_ct < x_int_NXHII - 1; x_e_ct++) {
-                rad_setup->inverse_diff[x_e_ct] = 1. / (x_int_XHII[x_e_ct + 1] - x_int_XHII[x_e_ct]);
+                rad_setup->inverse_diff[x_e_ct] =
+                    1. / (x_int_XHII[x_e_ct + 1] - x_int_XHII[x_e_ct]);
             }
         }
     }

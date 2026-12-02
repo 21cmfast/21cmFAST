@@ -1424,8 +1424,7 @@ int ComputeIonizedBox(float redshift, float prev_redshift, PerturbedField *pertu
             cuda_params.fix_mean = ionbox_constants.fix_mean ? 1 : 0;
             cuda_params.mass_dep_zeta = ionbox_constants.mass_dep_zeta ? 1 : 0;
             cuda_params.filter_recombinations = ionbox_constants.filter_recombinations ? 1 : 0;
-            cuda_params.lagrangian_source_grids =
-                ionbox_constants.lagrangian_source_grids ? 1 : 0;
+            cuda_params.lagrangian_source_grids = ionbox_constants.lagrangian_source_grids ? 1 : 0;
             cuda_params.need_mcgs_nion = ionbox_constants.need_mcgs_nion ? 1 : 0;
             cuda_params.hii_filter = ionbox_constants.hii_filter;
             cuda_params.T_re = ionbox_constants.T_re;
@@ -1437,14 +1436,13 @@ int ComputeIonizedBox(float redshift, float prev_redshift, PerturbedField *pertu
             cuda_params.adia_TK_term = ionbox_constants.adia_TK_term;
             cuda_params.M_min = ionbox_constants.M_min;
             cuda_params.vcb_const = ionbox_constants.scale_consts.vcb_const;
-            cuda_params.mturn_acg_homogeneous =
-                ionbox_constants.scale_consts.mturn_acg_homogeneous;
+            cuda_params.mturn_acg_homogeneous = ionbox_constants.scale_consts.mturn_acg_homogeneous;
             cuda_params.atomic_cooling_threshold =
                 ionbox_constants.scale_consts.atomic_cooling_threshold;
 
-            cuda_ctx = p21_cuda_ion_begin(&cuda_params, n_radii, perturbed_field,
-                                          previous_perturbed_field, previous_ionize_box, spin_temp,
-                                          emissivity_fields, ini_boxes);
+            cuda_ctx =
+                p21_cuda_ion_begin(&cuda_params, n_radii, perturbed_field, previous_perturbed_field,
+                                   previous_ionize_box, spin_temp, emissivity_fields, ini_boxes);
             if (cuda_ctx != NULL) {
                 if (prev_redshift < 1 && astro_options_global->USE_MCGS) {
                     previous_ionize_box->nion_unconditional_acg = 0.0;
@@ -1458,9 +1456,9 @@ int ComputeIonizedBox(float redshift, float prev_redshift, PerturbedField *pertu
                     mturn_acg_avg = pow(10., emissivity_fields->log10_mturn_acg_ave);
                     mturn_mcg_avg = pow(10., emissivity_fields->log10_mturn_mcg_ave);
                 } else if (ionbox_constants.mass_dep_zeta) {
-                    int mstat = p21_cuda_ion_calc_mcrit(cuda_ctx, &cuda_params,
-                                                        &(box->log10_mturn_ave_acg),
-                                                        &(box->log10_mturn_ave_mcg));
+                    int mstat =
+                        p21_cuda_ion_calc_mcrit(cuda_ctx, &cuda_params, &(box->log10_mturn_ave_acg),
+                                                &(box->log10_mturn_ave_mcg));
                     if (mstat != 0) Throw(mstat > 0 ? mstat : MemoryAllocError);
                     mturn_acg_avg = pow(10., box->log10_mturn_ave_acg);
                     mturn_mcg_avg = pow(10., box->log10_mturn_ave_mcg);
@@ -1486,12 +1484,11 @@ int ComputeIonizedBox(float redshift, float prev_redshift, PerturbedField *pertu
                     box->nion_unconditional_acg + box->nion_unconditional_mcg;
 
                 if (unconditional_nion < HII_ROUND_ERR) {
-                    double xion_rf =
-                        astro_options_global->USE_TS_FLUCT
-                            ? 0.0
-                            : xion_RECFAST(ionbox_constants.redshift, 0);
-                    int nstat = p21_cuda_ion_set_fully_neutral(cuda_ctx, &cuda_params, xion_rf,
-                                                               box, &global_xH);
+                    double xion_rf = astro_options_global->USE_TS_FLUCT
+                                         ? 0.0
+                                         : xion_RECFAST(ionbox_constants.redshift, 0);
+                    int nstat = p21_cuda_ion_set_fully_neutral(cuda_ctx, &cuda_params, xion_rf, box,
+                                                               &global_xH);
                     if (nstat != 0) Throw(nstat > 0 ? nstat : MemoryAllocError);
                 } else {
                     int r2c_stat = p21_cuda_ion_prepare_r2c(cuda_ctx, &cuda_params);
@@ -1530,11 +1527,10 @@ int ComputeIonizedBox(float redshift, float prev_redshift, PerturbedField *pertu
                             &prev_min_density, &prev_max_density);
                         if (fstat != 0) Throw(fstat > 0 ? fstat : MemoryAllocError);
 
-                        bool need_prev_ion =
-                            astro_options_global->USE_MCGS &&
-                            (previous_ionize_box->nion_unconditional_mcg +
-                                 previous_ionize_box->nion_unconditional_acg >
-                             1e-4);
+                        bool need_prev_ion = astro_options_global->USE_MCGS &&
+                                             (previous_ionize_box->nion_unconditional_mcg +
+                                                  previous_ionize_box->nion_unconditional_acg >
+                                              1e-4);
 
                         if (!ionbox_constants.lagrangian_source_grids) {
                             if (astro_options_global->INTEGRATION_METHOD_ACGS ==
@@ -1546,8 +1542,8 @@ int ComputeIonizedBox(float redshift, float prev_redshift, PerturbedField *pertu
                             }
                             initialize_nion_conditional_tables(
                                 ionbox_constants.redshift, min_density, max_density,
-                                ionbox_constants.M_min, curr_radius.M_max_R,
-                                curr_radius.M_max_R, &(ionbox_constants.scale_consts), false);
+                                ionbox_constants.M_min, curr_radius.M_max_R, curr_radius.M_max_R,
+                                &(ionbox_constants.scale_consts), false);
                             if (need_prev_ion && astro_options_global->USE_MCGS) {
                                 initialize_nion_conditional_tables(
                                     ionbox_constants.prev_redshift, prev_min_density,
@@ -1556,8 +1552,8 @@ int ComputeIonizedBox(float redshift, float prev_redshift, PerturbedField *pertu
                             }
                         }
 
-                        int cstat = p21_cuda_ion_calc_cond_nion(cuda_ctx, &cuda_params,
-                                                                &cuda_radius, need_prev_ion ? 1 : 0);
+                        int cstat = p21_cuda_ion_calc_cond_nion(
+                            cuda_ctx, &cuda_params, &cuda_radius, need_prev_ion ? 1 : 0);
                         if (cstat != 0) Throw(cstat > 0 ? cstat : MemoryAllocError);
 
                         if (ionbox_constants.mass_dep_zeta) {

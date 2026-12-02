@@ -1158,9 +1158,9 @@ int stochastic_halofield(random_huge seed, float redshift_desc, float redshift, 
         size_huge thread_counts[n_threads];
         int cuda_stat = -1;
         if (redshift_desc <= 0.) {
-            cuda_stat = p21_cuda_sample_halo_grids(seed + seed_fac, redshift, dens_field,
-                                                   halo_overlap_box, halos_desc, halos, &hsp,
-                                                   &overflow_out, thread_counts);
+            cuda_stat =
+                p21_cuda_sample_halo_grids(seed + seed_fac, redshift, dens_field, halo_overlap_box,
+                                           halos_desc, halos, &hsp, &overflow_out, thread_counts);
         } else {
             cuda_stat = p21_cuda_sample_halo_progenitors(seed + seed_fac, redshift_desc, redshift,
                                                          halos_desc, halos, &hsp, &overflow_out,

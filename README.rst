@@ -90,4 +90,3 @@ dependency; CPU-only builds remain the default).
 See `the CUDA documentation <https://21cmfast.readthedocs.io/en/latest/cuda.html>`_
 (``docs/cuda.rst``) for HPC/Conda build recipes, all four configuration methods, and
 diagnostics.
-

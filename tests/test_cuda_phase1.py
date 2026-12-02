@@ -9,9 +9,9 @@ from typing import Any
 
 import numpy as np
 import pytest
+from py21cmfast.c_21cmfast import ffi, lib
 
 import py21cmfast as p21
-from py21cmfast.c_21cmfast import ffi, lib
 
 requires_cuda_runtime = pytest.mark.skipif(
     lib.p21_cuda_is_compiled() == 0 or lib.p21_cuda_is_available() == 0,
@@ -137,9 +137,9 @@ def _assert_close_field(gpu: np.ndarray, cpu: np.ndarray, name: str) -> None:
     cpu_rms = float(np.sqrt(np.mean(cpu.astype(np.float64) ** 2)))
     diff_rms = float(np.sqrt(np.mean(diff**2)))
     scale = max(cpu_rms, 1.0)
-    assert (
-        diff_rms / scale < 2e-5
-    ), f"{name}: RMS diff {diff_rms:.3e} exceeds tolerance for scale {scale:.3e}"
+    assert diff_rms / scale < 2e-5, (
+        f"{name}: RMS diff {diff_rms:.3e} exceeds tolerance for scale {scale:.3e}"
+    )
     np.testing.assert_allclose(gpu, cpu, rtol=5e-4, atol=5e-4 * scale, err_msg=name)
 
 

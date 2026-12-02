@@ -340,9 +340,8 @@ int ComputeTsBox(float redshift, float prev_redshift, PerturbedField *perturbed_
             if (p21_cuda_get_enabled()) {
                 double xe_rf = xion_RECFAST(redshift, 0);
                 double tk_rf = T_RECFAST(redshift, 0);
-                double cT_ad = astro_options_global->USE_ADIABATIC_FLUCTUATIONS
-                                   ? cT_approx(redshift)
-                                   : 0.0;
+                double cT_ad =
+                    astro_options_global->USE_ADIABATIC_FLUCTUATIONS ? cT_approx(redshift) : 0.0;
                 int cuda_stat = p21_cuda_init_first_ts(this_spin_temp, perturbed_field->density,
                                                        redshift, xe_rf, tk_rf, cT_ad);
                 if (cuda_stat == 0) return 0;
@@ -355,9 +354,9 @@ int ComputeTsBox(float redshift, float prev_redshift, PerturbedField *perturbed_
 
 #ifdef USE_CUDA
         if (p21_cuda_get_enabled()) {
-            int cuda_stat = p21_cuda_compute_ts_box(redshift, prev_redshift, perturbed_field,
-                                                    radiation_fields, previous_spin_temp,
-                                                    ini_boxes, this_spin_temp);
+            int cuda_stat =
+                p21_cuda_compute_ts_box(redshift, prev_redshift, perturbed_field, radiation_fields,
+                                        previous_spin_temp, ini_boxes, this_spin_temp);
             if (cuda_stat == 0) return 0;
             if (cuda_stat > 0) Throw(cuda_stat);
         }

@@ -224,9 +224,10 @@ def run_benchmark_1_192(work_dir: Path, ref_dir: Path, point_cfg: Path, counts: 
     cpu_elapsed = float(cpu_json["elapsed_seconds"])
     prior_plan_cuda_elapsed = 16.1513898660196
 
-    with h5py.File(ref_dir / "cpu.h5", "r") as ref, h5py.File(
-        warm["h5_path"], "r"
-    ) as got:
+    with (
+        h5py.File(ref_dir / "cpu.h5", "r") as ref,
+        h5py.File(warm["h5_path"], "r") as got,
+    ):
         assert np.array_equal(
             ref["lightcone_distances"][:], got["lightcone_distances"][:]
         )

@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 import yaml
+from py21cmfast.c_21cmfast import lib
 
 import py21cmfast as p21
 from py21cmfast._cfg import Config, ConfigurationError
-from py21cmfast.c_21cmfast import lib
 
 
 @pytest.fixture(scope="module")

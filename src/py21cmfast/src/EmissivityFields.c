@@ -780,9 +780,9 @@ int ComputeEmissivityFields(double redshift, InitialConditions *ini_boxes,
                             _ev_consts.redshift, min_density, max_density, M_min, M_max_integral,
                             M_cell, &_ev_consts);
                     }
-                    initialize_nion_conditional_tables(_ev_consts.redshift, min_density, max_density,
-                                                       M_min, M_max_integral, M_cell, &_ev_consts,
-                                                       false);
+                    initialize_nion_conditional_tables(_ev_consts.redshift, min_density,
+                                                       max_density, M_min, M_max_integral, M_cell,
+                                                       &_ev_consts, false);
                     if (config_settings.EXTRA_EMISSIVITY_FIELDS) {
                         initialize_dndm_tables(min_density, max_density, lnM_min, lnM_max,
                                                _ev_consts.growth_factor, log(M_cell), false);
@@ -807,8 +807,8 @@ int ComputeEmissivityFields(double redshift, InitialConditions *ini_boxes,
                         p21_avg.fesc_weighted_sfrd = averages_global.fesc_weighted_sfrd;
                     }
 
-                    int cuda_stat = p21_cuda_emissivity_eval_and_finish(cuda_ctx, &_ev_consts,
-                                                                        &p21_avg, emissivity_fields);
+                    int cuda_stat = p21_cuda_emissivity_eval_and_finish(
+                        cuda_ctx, &_ev_consts, &p21_avg, emissivity_fields);
                     cuda_ctx = NULL;
                     free_conditional_tables();
                     if (cuda_stat == 0) {
@@ -846,16 +846,16 @@ int ComputeEmissivityFields(double redshift, InitialConditions *ini_boxes,
             double log10_mturn_averages[2] = {0.0, 0.0};
             double min_density = 0.0, max_density = 0.0;
             lag_cuda_ctx = p21_cuda_lag_emissivity_begin(
-                redshift, ini_boxes, previous_spin_temp, previous_ionize_box, &consts, need_integral,
-                log10_mturn_averages, &min_density, &max_density);
+                redshift, ini_boxes, previous_spin_temp, previous_ionize_box, &consts,
+                need_integral, log10_mturn_averages, &min_density, &max_density);
             if (lag_cuda_ctx != NULL) {
                 emissivity_fields->log10_mturn_acg_ave = log10_mturn_averages[0];
                 emissivity_fields->log10_mturn_mcg_ave = log10_mturn_averages[1];
 
                 bool lag_ok = true;
                 if (source_model_uses_sampled_halos(matter_options_global->SOURCE_MODEL)) {
-                    int h_stat = p21_cuda_lag_emissivity_add_halos(lag_cuda_ctx, ini_boxes, halos,
-                                                                   &consts);
+                    int h_stat =
+                        p21_cuda_lag_emissivity_add_halos(lag_cuda_ctx, ini_boxes, halos, &consts);
                     if (h_stat > 0) {
                         p21_cuda_lag_emissivity_abort(lag_cuda_ctx);
                         lag_cuda_ctx = NULL;
@@ -893,9 +893,9 @@ int ComputeEmissivityFields(double redshift, InitialConditions *ini_boxes,
                             _ev_consts.redshift, min_density, max_density, M_min, M_max_integral,
                             M_cell, &_ev_consts);
                     }
-                    initialize_nion_conditional_tables(_ev_consts.redshift, min_density, max_density,
-                                                       M_min, M_max_integral, M_cell, &_ev_consts,
-                                                       false);
+                    initialize_nion_conditional_tables(_ev_consts.redshift, min_density,
+                                                       max_density, M_min, M_max_integral, M_cell,
+                                                       &_ev_consts, false);
                     if (config_settings.EXTRA_EMISSIVITY_FIELDS) {
                         initialize_dndm_tables(min_density, max_density, lnM_min, lnM_max,
                                                _ev_consts.growth_factor, log(M_cell), false);

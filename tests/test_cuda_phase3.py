@@ -11,9 +11,9 @@ from typing import Any
 import numpy as np
 import pytest
 from powerbox import get_power
+from py21cmfast.c_21cmfast import ffi, lib
 
 import py21cmfast as p21
-from py21cmfast.c_21cmfast import ffi, lib
 from py21cmfast.wrapper import cfuncs as cf
 from py21cmfast.wrapper.exceptions import ArgumentValueError
 
@@ -61,7 +61,7 @@ def _make_inputs(
         extra["POWER_SPECTRUM"] = "CLASS"
         extra["K_MAX_FOR_CLASS"] = 1.0
     if recomb_model != "none":
-        extra["R_BUBBLE_MAX"] = 50.0 if box_len >= 50.0 else box_len
+        extra["R_BUBBLE_MAX"] = min(50.0, box_len)
     extra["USE_UPPER_STELLAR_TURNOVER"] = (
         False if source_model == "L-INTEGRAL" else use_upper_turnover
     )
@@ -590,9 +590,9 @@ def test_dndm_tables_parity(hmf: str) -> None:
                 redshift_prev=z_desc,
             )
         stats = _get_stats()
-        assert (
-            stats.dndm_table_runs >= 2
-        ), f"{hmf}/{cond_type}: dndm_table_runs={stats.dndm_table_runs}"
+        assert stats.dndm_table_runs >= 2, (
+            f"{hmf}/{cond_type}: dndm_table_runs={stats.dndm_table_runs}"
+        )
 
         np.testing.assert_allclose(
             n_gpu, n_cpu, rtol=1e-3, atol=1e-12, err_msg=f"{hmf}/{cond_type} nhalo"

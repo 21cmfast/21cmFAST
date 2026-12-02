@@ -1388,15 +1388,24 @@ double evaluate_dsigma_square_dm(double lnM) {
 
 void p21_get_conditional_tables(P21ConditionalTables *out) {
     if (!out) return;
-    out->sfrd_1d_acg = SFRD_conditional_table1D_acg.allocated ? &SFRD_conditional_table1D_acg : NULL;
-    out->sfrd_2d_acg = SFRD_conditional_table2D_acg.allocated ? &SFRD_conditional_table2D_acg : NULL;
-    out->sfrd_2d_mcg = SFRD_conditional_table2D_mcg.allocated ? &SFRD_conditional_table2D_mcg : NULL;
-    out->xray_1d_acg = Xray_conditional_table1D_acg.allocated ? &Xray_conditional_table1D_acg : NULL;
-    out->xray_2d_acg = Xray_conditional_table2D_acg.allocated ? &Xray_conditional_table2D_acg : NULL;
-    out->xray_2d_mcg = Xray_conditional_table2D_mcg.allocated ? &Xray_conditional_table2D_mcg : NULL;
-    out->nion_1d_acg = Nion_conditional_table1D_acg.allocated ? &Nion_conditional_table1D_acg : NULL;
-    out->nion_2d_acg = Nion_conditional_table2D_acg.allocated ? &Nion_conditional_table2D_acg : NULL;
-    out->nion_2d_mcg = Nion_conditional_table2D_mcg.allocated ? &Nion_conditional_table2D_mcg : NULL;
+    out->sfrd_1d_acg =
+        SFRD_conditional_table1D_acg.allocated ? &SFRD_conditional_table1D_acg : NULL;
+    out->sfrd_2d_acg =
+        SFRD_conditional_table2D_acg.allocated ? &SFRD_conditional_table2D_acg : NULL;
+    out->sfrd_2d_mcg =
+        SFRD_conditional_table2D_mcg.allocated ? &SFRD_conditional_table2D_mcg : NULL;
+    out->xray_1d_acg =
+        Xray_conditional_table1D_acg.allocated ? &Xray_conditional_table1D_acg : NULL;
+    out->xray_2d_acg =
+        Xray_conditional_table2D_acg.allocated ? &Xray_conditional_table2D_acg : NULL;
+    out->xray_2d_mcg =
+        Xray_conditional_table2D_mcg.allocated ? &Xray_conditional_table2D_mcg : NULL;
+    out->nion_1d_acg =
+        Nion_conditional_table1D_acg.allocated ? &Nion_conditional_table1D_acg : NULL;
+    out->nion_2d_acg =
+        Nion_conditional_table2D_acg.allocated ? &Nion_conditional_table2D_acg : NULL;
+    out->nion_2d_mcg =
+        Nion_conditional_table2D_mcg.allocated ? &Nion_conditional_table2D_mcg : NULL;
     out->nion_2d_acg_prev =
         Nion_conditional_table2D_acg_prev.allocated ? &Nion_conditional_table2D_acg_prev : NULL;
     out->nion_2d_mcg_prev =

@@ -7,10 +7,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from py21cmfast.c_21cmfast import ffi, lib
 from scipy import stats
 
 import py21cmfast as p21
-from py21cmfast.c_21cmfast import ffi, lib
 
 requires_cuda_runtime = pytest.mark.skipif(
     lib.p21_cuda_is_compiled() == 0 or lib.p21_cuda_is_available() == 0,
@@ -99,9 +99,15 @@ def test_p21_philox_count_emit_smoke(tmp_path: Path) -> None:
             USE_CUDA=True, CUDA_FAST_HALO_SAMPLER=True, direc=str(tmp_path / method)
         ):
             lib.p21_cuda_reset_stats()
-            ics = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
+            ics = p21.compute_initial_conditions(
+                inputs=inputs, regenerate=True, write=False
+            )
             d1 = p21.determine_halo_catalog(
-                redshift=10.5, initial_conditions=ics, inputs=inputs, regenerate=True, write=False
+                redshift=10.5,
+                initial_conditions=ics,
+                inputs=inputs,
+                regenerate=True,
+                write=False,
             )
             prog = p21.determine_halo_catalog(
                 redshift=11.5,
@@ -112,7 +118,11 @@ def test_p21_philox_count_emit_smoke(tmp_path: Path) -> None:
                 write=False,
             )
             d2 = p21.determine_halo_catalog(
-                redshift=10.5, initial_conditions=ics, inputs=inputs, regenerate=True, write=False
+                redshift=10.5,
+                initial_conditions=ics,
+                inputs=inputs,
+                regenerate=True,
+                write=False,
             )
             st = ffi.new("P21CudaStats *")
             lib.p21_cuda_get_stats(st)
