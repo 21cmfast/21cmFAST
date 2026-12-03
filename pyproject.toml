@@ -64,10 +64,12 @@ docs = [
     "nbsphinx",
     "numpydoc",
     "sphinx >= 1.3",
-    "furo"
+    "furo",
+    "ipython",
+    "pandoc",
 ]
-# When the min python version supports PEP 735, this can be simplified
-# as dev = test_req + doc_req again (as it was implemented in setup.py)
+# dev is tests followed by docs, as setup.py had it (test_req + doc_req): keep the
+# three lists in step.
 dev = [
     "clang-format",
     "clang-tidy",
@@ -87,8 +89,10 @@ dev = [
     "pytest-mock",
     "nbsphinx",
     "numpydoc",
-    "sphinx>=1.3",
-    "sphinx-rtd-theme",
+    "sphinx >= 1.3",
+    "furo",
+    "ipython",
+    "pandoc",
 ]
 
 [project.urls]
