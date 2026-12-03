@@ -1,10 +1,10 @@
 [project]
 name="21cmFAST"
 dynamic = ["version"]
-# The extension module contains nanobind (BSD-3-Clause) and robin-map (MIT), which
-# meson takes from the wraps in subprojects/ and which the sdist carries; their licence
-# files are named here by the directories the wraps unpack to, so update these paths
-# with the wraps.
+# The extension module contains nanobind (BSD-3-Clause) and robin-map (MIT). meson
+# always takes them from the wraps in subprojects/ (force_fallback_for in meson.build),
+# and the sdist carries their sources. Their licence files are named here by the
+# directories the wraps unpack to, so update these paths with the wraps.
 license = "MIT AND BSD-3-Clause"
 license-files = [
     "LICENSE",
@@ -117,7 +117,7 @@ Changelog="https://github.com/21cmFAST/21cmFAST/releases"
 build-backend = 'mesonpy'
 # meson-python 0.18 is the first to support the PEP 639 license and license-files
 # fields above; on Python 3.12 it requires meson 1.2.3 or later.
-requires = ['meson-python>=0.18', 'nanobind>=2.15.0', 'setuptools-scm>=8']
+requires = ['meson-python>=0.18', 'setuptools-scm>=8']
 
 [tool.meson-python.args]
 setup = ["-Dbuildtype=release"]

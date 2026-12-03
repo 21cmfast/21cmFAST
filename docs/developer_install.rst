@@ -22,7 +22,7 @@ manager:
 
         .. code-block:: bash
 
-            uv pip install meson-python meson ninja nanobind setuptools-scm
+            uv pip install meson-python meson ninja setuptools-scm
             [COMPILE OPTIONS] uv pip install --no-build-isolation -e ".[dev]"
 
     .. tab-item:: conda/pip
@@ -30,7 +30,7 @@ manager:
 
         .. code-block:: bash
 
-            pip install meson-python meson ninja nanobind setuptools-scm
+            pip install meson-python meson ninja setuptools-scm
             [COMPILE OPTIONS] pip install --no-build-isolation -e ".[dev]"
 
 Without ``--no-build-isolation``, the build requirements are installed in a temporary

@@ -11,7 +11,10 @@ project('21cmFAST', ['c', 'cpp'],
                          check: true).stdout().strip(),
    # meson.options, which holds the log_level option, needs meson 1.1
    meson_version : '>= 1.1',
-   default_options : ['cpp_std=c++17'],
+   # nanobind and robin-map always come from the pinned wraps in subprojects/, never
+   # from copies that happen to be installed, so that every build compiles the same
+   # binding library and the licence files named in pyproject.toml are always there.
+   default_options : ['cpp_std=c++17', 'force_fallback_for=nanobind,tsl-robin-map'],
 )
 
 # The C code and the C++ binding (_wrapper.cpp) are linked into one module by the C++
