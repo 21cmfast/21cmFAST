@@ -1,16 +1,26 @@
 """Tests of the nanobind binding of the C library (py21cmfast.c_21cmfast)."""
 
+import ast
 import re
 import threading
 import time
 from pathlib import Path
 
+import attrs
 import numpy as np
 import py21cmfast.c_21cmfast as lib
 import pytest
 
 import py21cmfast as p21c
+from py21cmfast import (
+    AstroOptions,
+    AstroParams,
+    CosmoParams,
+    MatterOptions,
+    SimulationOptions,
+)
 from py21cmfast.drivers._global_initialization import init_c_state
+from py21cmfast.wrapper.outputs import _ALL_OUTPUT_STRUCTS
 
 C_SOURCE = Path(__file__).parents[1] / "src" / "py21cmfast" / "src"
 
@@ -40,6 +50,58 @@ def c_function_prototypes() -> dict[str, str]:
         if match:
             prototypes[match["name"]] = " ".join(match["type"].split())
     return prototypes
+
+
+def c_struct_fields() -> dict[str, dict[str, str]]:
+    """Map each C struct shared with Python to its fields and their kinds.
+
+    The kind of a field is "value" for a number or flag, "pointer" for an array or
+    another struct, and "string" for a character array.
+    """
+    structs = {}
+    for header in ("_inputparams_wrapper.h", "_outputstructs_wrapper.h"):
+        for match in re.finditer(
+            r"typedef\s+struct\s+\w+\s*\{(?P<body>.*?)\}\s*(?P<name>\w+)\s*;",
+            _read_header(header),
+            flags=re.DOTALL,
+        ):
+            fields = {}
+            for declaration in match["body"].split(";"):
+                declaration = " ".join(declaration.split())
+                if not declaration:
+                    continue
+                # "float *a, *b" declares two pointers: the type precedes the first name.
+                first, *others = declaration.split(",")
+                first = re.fullmatch(r".+?([\s*]+\w+\s*(\[[^\]]*\])?)", first)[1]
+                for declarator in (first, *others):
+                    field = re.fullmatch(
+                        r"\s*(\**)\s*(\w+)\s*(\[[^\]]*\])?\s*", declarator
+                    )
+                    kind = "pointer" if field[1] else "string" if field[3] else "value"
+                    fields[field[2]] = kind
+            structs[match["name"]] = fields
+    return structs
+
+
+def bound_fields(struct) -> dict[str, str]:
+    """Map each field the binding exposes for a C struct to the way it exposes it.
+
+    A number or flag is an attribute ("value"), an array or struct has a setter
+    ("pointer"), and a character array has a getter and a setter ("string").
+    """
+    names = [name for name in dir(struct) if not name.startswith("__")]
+    fields = {}
+    for name in names:
+        if name.startswith("set_"):
+            field = name[4:]
+            fields[field] = "string" if f"get_{field}" in names else "pointer"
+        elif name.startswith("get_"):
+            fields.setdefault(name[4:], "getter without a setter")
+        elif callable(getattr(struct, name)):
+            fields[name] = "method"
+        else:
+            fields[name] = "value"
+    return fields
 
 
 def test_function_prototypes_are_read():
@@ -209,3 +271,108 @@ def test_lib_alias():
 
     assert alias is lib
     assert alias.ComputeInitialConditions is lib.ComputeInitialConditions
+
+
+def test_struct_fields_are_read():
+    """The struct reader finds the kinds of field the other tests rely on."""
+    structs = c_struct_fields()
+    assert structs["InitialConditions"]["lowres_vx"] == "pointer"
+    assert structs["HaloCatalog"]["n_halos"] == "value"
+    assert structs["ConfigSettings"]["wisdoms_path"] == "string"
+    assert structs["CosmoTables"]["transfer_density"] == "pointer"
+
+
+def test_c_struct_fields_are_bound():
+    """The binding exposes every field of each C struct shared with Python, and no other.
+
+    A field that the binding leaves out is never set from Python, so C sees zero.
+    """
+    differ = {}
+    for name, fields in c_struct_fields().items():
+        bound = bound_fields(getattr(lib, name)())
+        if bound != fields:
+            differ[name] = {
+                field: (fields.get(field, "absent"), bound.get(field, "absent"))
+                for field in sorted(set(fields) | set(bound))
+                if fields.get(field) != bound.get(field)
+            }
+    assert not differ, f"(C header, binding) for each field that differs: {differ}"
+
+
+@pytest.mark.parametrize(
+    "struct", [SimulationOptions, MatterOptions, CosmoParams, AstroParams, AstroOptions]
+)
+def test_input_struct_gives_c_every_field(struct):
+    """An input struct gives C a value for each field of its C struct."""
+    assert set(struct().cdict) == set(c_struct_fields()[struct.__name__])
+
+
+@pytest.mark.parametrize("name", sorted(_ALL_OUTPUT_STRUCTS))
+def test_output_struct_declares_every_field(name):
+    """An output struct has an Array for each array field of its C struct, and no other.
+
+    It also has an attribute for each of the struct's other fields, which carry
+    numbers to and from C.
+    """
+    struct = _ALL_OUTPUT_STRUCTS[name]
+    fields = c_struct_fields()[name]
+    pointers = {field for field, kind in fields.items() if kind == "pointer"}
+    values = {field for field, kind in fields.items() if kind == "value"}
+    assert set(struct._array_field_names) == pointers
+    assert values <= {field.name for field in attrs.fields(struct)} | set(dir(struct))
+
+
+def test_c_functions_are_bound():
+    """The module exports every C function declared for Python."""
+    missing = sorted(set(c_function_prototypes()) - set(dir(lib)))
+    assert not missing, (
+        f"declared in _functionprototypes_wrapper.h, not bound: {missing}"
+    )
+
+
+# Names the package looks up on the C module that it can never reach.
+UNREACHABLE = {
+    # OutputStruct._remove_array frees an array allocated by C, but no array is ever
+    # marked as allocated by C (ArrayState.c_memory is never set), and under nanobind
+    # NumPy owns every array.
+    "free",
+}
+
+
+def _names_of_c_module(tree: ast.Module) -> set[str]:
+    """Return the names under which a module imports the C module."""
+    names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names |= {
+                alias.asname
+                for alias in node.names
+                if alias.name == "py21cmfast.c_21cmfast" and alias.asname
+            }
+        elif isinstance(node, ast.ImportFrom):
+            from_c = (node.module or "").endswith("c_21cmfast")
+            names |= {
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name == "c_21cmfast" or (from_c and alias.name == "lib")
+            }
+    return names
+
+
+def test_package_uses_only_bound_names():
+    """Every name the package looks up on the C module is exported by it."""
+    package = Path(p21c.__file__).parent
+    missing = {}
+    for path in sorted(package.rglob("*.py")):
+        tree = ast.parse(path.read_text())
+        names = _names_of_c_module(tree)
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id in names
+                and not hasattr(lib, node.attr)
+                and node.attr not in UNREACHABLE
+            ):
+                missing.setdefault(str(path.relative_to(package)), set()).add(node.attr)
+    assert not missing, f"looked up on the C module but not exported: {missing}"
