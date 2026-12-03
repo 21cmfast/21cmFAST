@@ -24,6 +24,9 @@ The C libraries required are:
 * ``gsl``
 * ``fftw`` (compiled with floating-point enabled, and ``--enable-shared``)
 
+The build looks for them with ``pkg-config``, which you will also need unless you give
+their locations explicitly (see below).
+
 As it turns out, though these are fairly common libraries, getting them installed in a
 way that ``21cmFAST`` understands on various operating systems can be slightly non-trivial.
 
@@ -82,7 +85,12 @@ compile ``21cmFAST``'s own binding and the C++ code in `classy`, which is a depe
         The easiest way to get the dependencies (other than ``conda``) is via
         ``homebrew``. You can install them with::
 
-            brew install gsl fftw libomp
+            brew install gsl fftw libomp pkg-config
+
+        Homebrew does not link ``libomp`` into its prefix, so if you build with ``clang``,
+        give its location as our CI does, with
+        ``OMP_INC=$(brew --prefix libomp)/include`` and
+        ``OMP_LIB=$(brew --prefix libomp)/lib`` (see below).
 
         We have found that using `brew` tends to install compilers etc into versioned
         subdirectories, so if you want to use this installation strategy, you will
@@ -123,9 +131,22 @@ the C++ compiler at the system default (``g++`` on most Linux systems), and the 
 then stops with a message saying so, because a mixed pair would put two different
 OpenMP runtimes into one module.
 
-To add a library search path, use ``<LIBRARY>_LIB`` where ``<LIBRARY>`` is either
-``GSL`` or ``FFTW``. For example, if ``gsl`` is installed in ``/opt/local/lib``, then
-you would add ``GSL_LIB=/opt/local/lib`` to the installation command.
+``21cmFAST`` looks for GSL and FFTW with ``pkg-config`` (``PKG_CONFIG_PATH`` can point it
+at other installations). To give their locations explicitly instead, use
+``<LIBRARY>_LIB`` for the directory that holds the library and ``<LIBRARY>_INC`` for the
+directory that holds its headers, where ``<LIBRARY>`` is ``GSL`` or ``FFTW``. For
+example, if ``gsl`` is installed in ``/opt/local/lib``, then you would add
+``GSL_LIB=/opt/local/lib`` to the installation command. ``GSL_INC`` is used only
+together with ``GSL_LIB``.
+
+With ``clang``, ``OMP_LIB`` and ``OMP_INC`` likewise name the directories that hold the
+OpenMP runtime (``libomp``) and its header (``omp.h``), if the compiler does not find them
+by itself. They are not used with ``gcc``, which always uses its own OpenMP runtime.
+
+These six variables are the only ones read. Earlier versions, built with setuptools,
+added every environment variable whose name contained ``inc`` or ``lib`` to the search
+paths; this is not carried over. For any other directory, use the compilers' own
+variables, for example ``CPPFLAGS=-I/path/to/include`` and ``LDFLAGS=-L/path/to/lib``.
 
 If you don't know where the library is installed, you can try running::
 

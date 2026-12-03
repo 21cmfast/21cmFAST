@@ -38,21 +38,72 @@ cpp_source_files = files(['_wrapper.cpp'])
 
 # Define the 21cmFast dependencies
 cc = meson.get_compiler('c')
+fs = import('fs')
+
+# OMP_INC and OMP_LIB name the directories of the OpenMP runtime's header (omp.h) and
+# library (libomp) for a compiler that does not find them by itself, such as Ubuntu's
+# clang with libomp in /usr/lib/llvm-<version>/lib, or Homebrew's libomp, which is not
+# linked into Homebrew's prefix. They go on the search paths as in the CFFI build, but
+# only for compilers other than GCC: GCC always uses its own omp.h and libgomp, and
+# putting LLVM's omp.h in front of GCC's, as the CFFI build did, could only do harm.
+env_omp_inc = run_command('printenv', 'OMP_INC', check: false).stdout().strip()
+env_omp_lib = run_command('printenv', 'OMP_LIB', check: false).stdout().strip()
+omp_env_inc_dirs = []
+omp_env_lib_dirs = []
+if cc.get_id() == 'gcc'
+  if env_omp_inc != '' or env_omp_lib != ''
+    message('OMP_INC and OMP_LIB are not used with gcc, which has its own OpenMP runtime')
+  endif
+else
+  if env_omp_inc != ''
+    if fs.is_dir(env_omp_inc)
+      omp_env_inc_dirs += env_omp_inc
+      message('OpenMP header search path from OMP_INC=' + env_omp_inc)
+    else
+      warning('OMP_INC=' + env_omp_inc + ' is not a directory, so it is not used')
+    endif
+  endif
+  if env_omp_lib != ''
+    if fs.is_dir(env_omp_lib)
+      omp_env_lib_dirs += env_omp_lib
+      message('OpenMP library search path from OMP_LIB=' + env_omp_lib)
+    else
+      warning('OMP_LIB=' + env_omp_lib + ' is not a directory, so it is not used')
+    endif
+  endif
+endif
+
 omp = dependency('openmp', required: false)
-if not omp.found()
+if omp.found()
+  if omp_env_inc_dirs.length() > 0 or omp_env_lib_dirs.length() > 0
+    omp_env_link_args = []
+    foreach path : omp_env_lib_dirs
+      omp_env_link_args += '-L' + path
+    endforeach
+    if omp_env_inc_dirs.length() > 0
+      omp = declare_dependency(
+        dependencies: [omp],
+        include_directories: include_directories(omp_env_inc_dirs, is_system: true),
+        link_args: omp_env_link_args,
+      )
+    else
+      omp = declare_dependency(dependencies: [omp], link_args: omp_env_link_args)
+    endif
+  endif
+else
   # Apple clang does not expose OpenMP via `dependency('openmp')`, even when
   # libomp is available from conda (llvm-openmp) or Homebrew. Fall back to
-  # locating libomp directly and wiring it up with `-Xpreprocessor -fopenmp`.
+  # locating libomp directly and wiring it up with `-Xpreprocessor -fopenmp`,
+  # looking first in OMP_LIB and OMP_INC.
   conda_prefix_omp = run_command('sh', '-c', 'printf %s "$CONDA_PREFIX"',
                                  check: false).stdout()
-  fs = import('fs')
-  omp_search_paths = []
+  omp_search_paths = omp_env_lib_dirs
   foreach path : ['/usr/lib', '/usr/local/lib', '/opt/homebrew/lib']
     if fs.is_dir(path)
       omp_search_paths += path
     endif
   endforeach
-  omp_include_dirs = []
+  omp_include_dirs = omp_env_inc_dirs
   foreach path : ['/usr/local/include', '/opt/homebrew/include']
     if fs.is_dir(path)
       omp_include_dirs += path
@@ -83,6 +134,10 @@ endif
 # Library locations may be given explicitly, as upstream's CI does on macOS with
 # Homebrew (GSL_INC, GSL_LIB, FFTW_INC, FFTW_LIB, as the CFFI build read them).
 # When GSL_LIB is set it wins over pkg-config; FFTW_LIB is searched first.
+# These four and OMP_INC and OMP_LIB (above) are the only variables read: the CFFI
+# build's habit of adding every variable whose name contains "inc" or "lib" to the
+# search paths is not carried over, since it picks up unrelated variables (such as
+# LD_LIBRARY_PATH, a list) and meson rejects missing include directories.
 env_gsl_inc = run_command('printenv', 'GSL_INC', check: false).stdout().strip()
 env_gsl_lib = run_command('printenv', 'GSL_LIB', check: false).stdout().strip()
 env_fftw_inc = run_command('printenv', 'FFTW_INC', check: false).stdout().strip()
@@ -99,6 +154,9 @@ if env_gsl_lib != ''
     include_directories: gsl_inc,
   )
 else
+  if env_gsl_inc != ''
+    warning('GSL_INC is used only together with GSL_LIB; without GSL_LIB, GSL is found with pkg-config')
+  endif
   gsl = dependency('gsl')
 endif
 nanobind = dependency('nanobind', static: true)
