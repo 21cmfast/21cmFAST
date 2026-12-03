@@ -235,10 +235,9 @@ endif
 
 
 # ==============================================================================
-# Optimization Flags based on PY21C_* environment variables
+# Optimization Flags based on PY21C_OPT_LEVEL and DEBUG
 # ==============================================================================
-# py21c_opt_level, py21c_debug_flag, py21c_pgo_phase
-# are set in the root meson.build
+# py21c_opt_level and py21c_debug_flag are set in the root meson.build
 
 # Export all symbols to ensure visibility for profiling
 add_project_arguments('-fvisibility=default', language: ['c', 'cpp'])
@@ -264,20 +263,6 @@ else
     # 'standard' is the default: the flags of the earlier setuptools/CFFI build
     message('Applying standard optimization flags: -Ofast')
     opt_args = ['-Ofast']
-endif
-
-# Apply PGO flags with explicit profile directory
-# py21c_pgo_dir is set in root meson.build (default: ./pgo_profiles)
-if py21c_pgo_phase == 'generate'
-    # Create profile directory if it doesn't exist
-    run_command('mkdir', '-p', py21c_pgo_dir, check: false)
-    message('Applying PGO generate flags: -fprofile-generate=' + py21c_pgo_dir)
-    add_project_arguments('-fprofile-generate=' + py21c_pgo_dir, language: ['c', 'cpp'])
-    add_project_link_arguments('-fprofile-generate=' + py21c_pgo_dir, language: ['c', 'cpp'])
-elif py21c_pgo_phase == 'use'
-    message('Applying PGO use flags: -fprofile-use=' + py21c_pgo_dir + ' -fprofile-correction')
-    add_project_arguments('-fprofile-use=' + py21c_pgo_dir, '-fprofile-correction', language: ['c', 'cpp'])
-    add_project_link_arguments('-fprofile-use=' + py21c_pgo_dir, language: ['c', 'cpp'])
 endif
 
 all_source_files = c_source_files + cpp_source_files
