@@ -187,8 +187,9 @@ typedef struct ConfigSettings {
     double HALO_CATALOG_MEM_FACTOR;
     bool EXTRA_EMISSIVITY_FIELDS;
 
-    char external_table_path[200];
-    char wisdoms_path[200];
+    // Large enough for any path the system allows (PATH_MAX is 4096 bytes on Linux)
+    char external_table_path[4096];
+    char wisdoms_path[4096];
 } ConfigSettings;
 
 /* Previously, we had a few structures spread throughout the code e.g simulation_options_ufunc which

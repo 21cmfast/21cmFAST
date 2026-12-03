@@ -133,10 +133,7 @@ class StructInstanceWrapper:
 
     def __setattr__(self, name, value):
         """Set an attribute of the instance, attempting to change it in the C struct as well."""
-        # use the non-overridden __setattr__ to set the attribute in Python
-        object.__setattr__(self, name, value)
-
-        # Set the attribute in the C struct
+        # Set the attribute in the C struct first, so that a value C refuses is not kept
         if not name.startswith("_"):
             if "set_" + name in dir(self._cobj):
                 getattr(self._cobj, "set_" + name)(value)
@@ -146,6 +143,9 @@ class StructInstanceWrapper:
                 raise AttributeError(
                     f"Attribute {name} not found in {self.__class__.__name__}"
                 )
+
+        # use the non-overridden __setattr__ to set the attribute in Python
+        object.__setattr__(self, name, value)
 
     def items(self):
         """Yield (name, value) pairs for each element of the struct."""

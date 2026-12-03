@@ -49,8 +49,9 @@ static void require_size(const Array& array, size_t size, const char* function, 
     }
 }
 
-// Copy a Python string into one of ConfigSettings' fixed-size path buffers,
-// refusing strings that would not fit rather than overrunning the buffer.
+// Copy a Python string into one of ConfigSettings' fixed-size path buffers, which hold any
+// path the system allows, refusing strings that would not fit rather than overrunning the
+// buffer.
 template <size_t N>
 static void copy_path(char (&dest)[N], const std::string& path, const char* name) {
     if (path.size() >= N) {

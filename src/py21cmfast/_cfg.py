@@ -72,9 +72,11 @@ class Config(dict):
     def __setitem__(self, key, value):
         """Set an item in the config. Also updating the backend if it exists there."""
         key = self._resolve_deprecated_key(key)
-        super().__setitem__(key, value)
+        # The backend first, so that a value it refuses (a path too long for its buffer)
+        # leaves the configuration as it was.
         if key in self._c_config_settings:
             self._pass_to_backend(key, value)
+        super().__setitem__(key, value)
 
     def _pass_to_backend(self, key, value):
         """Set the value in the backend."""
