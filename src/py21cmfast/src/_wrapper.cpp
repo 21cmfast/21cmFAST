@@ -522,7 +522,7 @@ NB_MODULE(c_21cmfast, m) {
     m.def("set_alphacons_params", &set_alphacons_params);
 
     // Non-OutputStruct data products
-    // ComputeLF(component, n_bins_mass, z_LF, M_TURNs_ACG, M_TURNs_MCG, M_uv_z, M_h_z, log10phi)
+    // ComputeLF(nbins, component, z_LF, M_TURNs_ACG, M_TURNs_MCG, M_uv_z, M_h_z, log10phi)
     // returns the C status code; the number of redshifts is taken from z_LF.
     m.def(
         "ComputeLF",

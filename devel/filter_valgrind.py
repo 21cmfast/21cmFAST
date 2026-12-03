@@ -8,7 +8,8 @@ START = re.compile(r"^==\d+== \w")
 STOP = re.compile(r"^==\d+== $")
 ANY = re.compile(r"^==\d+==")
 GOOD = [
-    re.compile(r"py21cmfast\.c_21cmfast\.c:\d+"),
+    # frames that pass through the nanobind binding of the C library
+    re.compile(r"_wrapper\.cpp:\d+"),
     re.compile(r"SUMMARY"),
 ]
 

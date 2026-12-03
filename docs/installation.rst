@@ -183,12 +183,12 @@ useful output), set the ``DEBUG`` environment variable to ``True`` (or ``1``).
 Optimisation
 ~~~~~~~~~~~~
 By default the C code is compiled with ``-Ofast``. Set ``PY21C_OPT_LEVEL`` to
-``release`` to compile with ``-O3`` and strict IEEE arithmetic instead, or to ``fast``
-to add ``-march=native`` and link-time optimisation (the result then runs only on
-machines like the one that built it). These flags, and those of a debug build, come
-after any ``CFLAGS``, ``CPPFLAGS`` or ``CXXFLAGS`` on the compiler's command line, so
-an optimisation level given there (``-O2``, say) does not replace them: use
-``PY21C_OPT_LEVEL`` or ``DEBUG`` to change the optimisation.
+``release`` to compile with ``-O3`` and without the fast-maths optimisations, or to
+``fast`` for ``-O3 -ffast-math -march=native`` with link-time optimisation (the result
+then runs only on machines like the one that built it). These flags, and those of a
+debug build, come after any ``CFLAGS``, ``CPPFLAGS`` or ``CXXFLAGS`` on the compiler's
+command line, so an optimisation level given there (``-O2``, say) does not replace
+them: use ``PY21C_OPT_LEVEL`` or ``DEBUG`` to change the optimisation.
 
 
 Logging in C-Code

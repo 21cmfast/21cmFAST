@@ -20,20 +20,6 @@ from .inputs import InputParameters
 
 logger = logging.getLogger(__name__)
 
-# Ideally, backend functions that we access here should do all the broadcasting/initialisation themselves
-# These decorators are for lower functions which are called directly in one or two lines, like delta_crit
-
-# NOTE: On casting to C pointers:
-# -------------------------------
-# Currently our wrapper functions directly take C type pointers, which
-# requires us to cast the data to the correct type before passing it to the C.
-# This is made annoying by the fact that CAMB (which is indirectly imported somewhere)
-# appears to have overwritten the ctypes library pointer types which cause errors.
-# We will use the nanobind ndarray casters, which allow us to pass
-# numpy arrays directly to C++ functions, with size and type information.
-# We will have to translate the `integral_wrapper.c` functions to C++ and (maybe?) define
-# some wrapper layer functions in C++ for the output struct functions to parse the array data.
-
 # TODO: a lot of these assume input as numpy arrays via use of .shape, explicitly require this
 
 
