@@ -3,8 +3,12 @@
 import re
 from pathlib import Path
 
+import numpy as np
 import py21cmfast.c_21cmfast as lib
 import pytest
+
+import py21cmfast as p21c
+from py21cmfast.drivers._global_initialization import init_c_state
 
 C_SOURCE = Path(__file__).parents[1] / "src" / "py21cmfast" / "src"
 
@@ -63,3 +67,76 @@ def test_status_codes_reach_python():
         and not getattr(lib, name).__nb_signature__[0][0].endswith("-> int")
     ]
     assert not dropped, f"these bindings do not return the C status code: {dropped}"
+
+
+def _readonly(array):
+    array.flags.writeable = False
+    return array
+
+
+class TestArrays:
+    """Arrays handed to C must be C-contiguous, in CPU memory and of the exact dtype.
+
+    C reads a bare pointer in C order, so an array of any other layout or type would
+    be misread, and a converted copy would leave C writing into, or a struct pointing
+    at, a temporary. CFFI refused such arrays; the binding must too.
+    """
+
+    def test_setter_accepts_matching_array(self):
+        """A setter takes an array that matches its field."""
+        lib.InitialConditions().set_lowres_density(np.zeros((4, 4, 4), dtype="f4"))
+
+    @pytest.mark.parametrize(
+        "array",
+        [
+            np.zeros((4, 4, 5), dtype="f4").T,
+            np.zeros(64, dtype="f4")[::-1],
+            np.zeros(128, dtype="f4")[::2],
+            np.zeros(64, dtype="f8"),
+            np.zeros(64, dtype="i4"),
+            _readonly(np.zeros(64, dtype="f4")),
+        ],
+        ids=["transposed", "reversed", "strided", "float64", "int32", "read-only"],
+    )
+    def test_setter_refuses_mismatched_array(self, array):
+        """A setter refuses any other layout or type, and read-only memory."""
+        with pytest.raises(TypeError):
+            lib.InitialConditions().set_lowres_density(array)
+
+    @pytest.mark.parametrize(
+        "answer",
+        [np.zeros(1, dtype="f4"), np.zeros(3, dtype="f8")[::2]],
+        ids=["float32", "strided"],
+    )
+    def test_output_refuses_mismatched_array(self, answer):
+        """An output array of another type or layout is refused.
+
+        With conversion allowed, C wrote its answer into a temporary copy and the call
+        reported success with the caller's array untouched.
+        """
+        with pytest.raises(TypeError):
+            lib.FunctionThatCatches(True, True, answer)
+
+    def test_input_may_be_read_only(self, tiny_inputs):
+        """C only reads its input arrays, so read-only ones are accepted, as under CFFI."""
+
+        @init_c_state(broadcast_inputs=True)
+        def filtered(*, inputs, box):
+            out = np.zeros(box.shape, dtype="f8")
+            status = lib.test_filter(box, 2.0, 0.0, 0.0, 0, out)
+            return status, out
+
+        dim = tiny_inputs.simulation_options.HII_DIM
+        box = np.random.default_rng(1).random((dim,) * 3, dtype="f4")
+        status, out = filtered(inputs=tiny_inputs, box=_readonly(box.copy()))
+        assert status == 0
+        assert np.array_equal(out, filtered(inputs=tiny_inputs, box=box)[1])
+
+    def test_transposed_field_is_refused(self, tiny_inputs):
+        """A transposed initial density raises ValueError, as it did under CFFI."""
+        dim = tiny_inputs.simulation_options.DIM
+        field = np.zeros((dim, dim, dim), dtype="f4")
+        with pytest.raises(ValueError, match="not C-contiguous"):
+            p21c.compute_initial_conditions(
+                inputs=tiny_inputs, initial_density=field.T, write=False
+            )

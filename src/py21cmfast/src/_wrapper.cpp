@@ -12,6 +12,32 @@ extern "C" {
 #include "21cmFAST.h"
 }
 
+// Arrays passed to C. C receives a bare pointer and reads or writes the memory in C order,
+// so an array must be C-contiguous, in CPU memory and of exactly the element type that C
+// declares. Every array argument is also bound with array_arg(), which stops nanobind from
+// converting a mismatched array into a temporary copy: C would write its results into the
+// copy, and a struct would keep a pointer to the copy after it was freed. A mismatched array
+// therefore raises TypeError; CFFI refused such arrays too. The arrays that C only reads are
+// declared const, so that read-only arrays are accepted for them.
+template <typename T>
+using carray = nb::ndarray<T, nb::c_contig, nb::device::cpu>;
+
+// An array argument that nanobind may not convert.
+static nb::arg array_arg(const char* name) { return nb::arg(name).noconvert(); }
+
+// The C prototypes take plain pointers, also for the arrays they only read.
+template <typename T>
+static T* input_data(const carray<const T>& array) {
+    return const_cast<T*>(array.data());
+}
+
+// A setter that points an array field of a C struct at the memory of an array. The struct
+// keeps only the pointer: the Python object that owns the array must keep it alive.
+template <typename Struct, typename T>
+static auto array_setter(T* Struct::* field) {
+    return [field](Struct& self, carray<T> array) { self.*field = array.data(); };
+}
+
 // Copy a Python string into one of ConfigSettings' fixed-size path buffers,
 // refusing strings that would not fit rather than overrunning the buffer.
 template <size_t N>
@@ -185,10 +211,8 @@ NB_MODULE(c_21cmfast, m) {
     nb::class_<Table1D>(m, "Table1D")
         .def(nb::init<>())
         .def_rw("size", &Table1D::size)
-        .def("set_x_values",
-             [](Table1D& self, nb::ndarray<double> array) { self.x_values = array.data(); })
-        .def("set_y_values",
-             [](Table1D& self, nb::ndarray<double> array) { self.y_values = array.data(); });
+        .def("set_x_values", array_setter(&Table1D::x_values), array_arg("array"))
+        .def("set_y_values", array_setter(&Table1D::y_values), array_arg("array"));
 
     // Bind CosmoTables
     nb::class_<CosmoTables>(m, "CosmoTables")
@@ -205,147 +229,87 @@ NB_MODULE(c_21cmfast, m) {
     // Bind InitialConditions
     nb::class_<InitialConditions>(m, "InitialConditions")
         .def(nb::init<>())
-        .def("set_lowres_density",
-             [](InitialConditions& self, nb::ndarray<float> array) {
-                 self.lowres_density = array.data();
-             })
-        .def("set_lowres_vx", [](InitialConditions& self,
-                                 nb::ndarray<float> array) { self.lowres_vx = array.data(); })
-        .def("set_lowres_vy", [](InitialConditions& self,
-                                 nb::ndarray<float> array) { self.lowres_vy = array.data(); })
-        .def("set_lowres_vz", [](InitialConditions& self,
-                                 nb::ndarray<float> array) { self.lowres_vz = array.data(); })
-        .def("set_lowres_vx_2LPT",
-             [](InitialConditions& self, nb::ndarray<float> array) {
-                 self.lowres_vx_2LPT = array.data();
-             })
-        .def("set_lowres_vy_2LPT",
-             [](InitialConditions& self, nb::ndarray<float> array) {
-                 self.lowres_vy_2LPT = array.data();
-             })
-        .def("set_lowres_vz_2LPT",
-             [](InitialConditions& self, nb::ndarray<float> array) {
-                 self.lowres_vz_2LPT = array.data();
-             })
-        .def("set_hires_density",
-             [](InitialConditions& self, nb::ndarray<float> array) {
-                 self.hires_density = array.data();
-             })
-        .def("set_hires_vx", [](InitialConditions& self,
-                                nb::ndarray<float> array) { self.hires_vx = array.data(); })
-        .def("set_hires_vy", [](InitialConditions& self,
-                                nb::ndarray<float> array) { self.hires_vy = array.data(); })
-        .def("set_hires_vz", [](InitialConditions& self,
-                                nb::ndarray<float> array) { self.hires_vz = array.data(); })
-        .def("set_hires_vx_2LPT",
-             [](InitialConditions& self, nb::ndarray<float> array) {
-                 self.hires_vx_2LPT = array.data();
-             })
-        .def("set_hires_vy_2LPT",
-             [](InitialConditions& self, nb::ndarray<float> array) {
-                 self.hires_vy_2LPT = array.data();
-             })
-        .def("set_hires_vz_2LPT",
-             [](InitialConditions& self, nb::ndarray<float> array) {
-                 self.hires_vz_2LPT = array.data();
-             })
-        .def("set_lowres_vcb", [](InitialConditions& self, nb::ndarray<float> array) {
-            self.lowres_vcb = array.data();
-        });
+        .def("set_lowres_density", array_setter(&InitialConditions::lowres_density),
+             array_arg("array"))
+        .def("set_lowres_vx", array_setter(&InitialConditions::lowres_vx), array_arg("array"))
+        .def("set_lowres_vy", array_setter(&InitialConditions::lowres_vy), array_arg("array"))
+        .def("set_lowres_vz", array_setter(&InitialConditions::lowres_vz), array_arg("array"))
+        .def("set_lowres_vx_2LPT", array_setter(&InitialConditions::lowres_vx_2LPT),
+             array_arg("array"))
+        .def("set_lowres_vy_2LPT", array_setter(&InitialConditions::lowres_vy_2LPT),
+             array_arg("array"))
+        .def("set_lowres_vz_2LPT", array_setter(&InitialConditions::lowres_vz_2LPT),
+             array_arg("array"))
+        .def("set_hires_density", array_setter(&InitialConditions::hires_density),
+             array_arg("array"))
+        .def("set_hires_vx", array_setter(&InitialConditions::hires_vx), array_arg("array"))
+        .def("set_hires_vy", array_setter(&InitialConditions::hires_vy), array_arg("array"))
+        .def("set_hires_vz", array_setter(&InitialConditions::hires_vz), array_arg("array"))
+        .def("set_hires_vx_2LPT", array_setter(&InitialConditions::hires_vx_2LPT),
+             array_arg("array"))
+        .def("set_hires_vy_2LPT", array_setter(&InitialConditions::hires_vy_2LPT),
+             array_arg("array"))
+        .def("set_hires_vz_2LPT", array_setter(&InitialConditions::hires_vz_2LPT),
+             array_arg("array"))
+        .def("set_lowres_vcb", array_setter(&InitialConditions::lowres_vcb), array_arg("array"));
 
     // Bind PerturbedField
     nb::class_<PerturbedField>(m, "PerturbedField")
         .def(nb::init<>())
-        .def("set_density",
-             [](PerturbedField& self, nb::ndarray<float> array) { self.density = array.data(); })
-        .def("set_velocity_x",
-             [](PerturbedField& self, nb::ndarray<float> array) { self.velocity_x = array.data(); })
-        .def("set_velocity_y",
-             [](PerturbedField& self, nb::ndarray<float> array) { self.velocity_y = array.data(); })
-        .def("set_velocity_z", [](PerturbedField& self, nb::ndarray<float> array) {
-            self.velocity_z = array.data();
-        });
+        .def("set_density", array_setter(&PerturbedField::density), array_arg("array"))
+        .def("set_velocity_x", array_setter(&PerturbedField::velocity_x), array_arg("array"))
+        .def("set_velocity_y", array_setter(&PerturbedField::velocity_y), array_arg("array"))
+        .def("set_velocity_z", array_setter(&PerturbedField::velocity_z), array_arg("array"));
 
     // Bind HaloCatalog
     nb::class_<HaloCatalog>(m, "HaloCatalog")
         .def(nb::init<>())
         .def_rw("n_halos", &HaloCatalog::n_halos)
         .def_rw("buffer_size", &HaloCatalog::buffer_size)
-        .def("set_halo_masses",
-             [](HaloCatalog& self, nb::ndarray<float> array) { self.halo_masses = array.data(); })
-        .def("set_halo_coords",
-             [](HaloCatalog& self, nb::ndarray<float> array) { self.halo_coords = array.data(); })
-        .def("set_star_rng",
-             [](HaloCatalog& self, nb::ndarray<float> array) { self.star_rng = array.data(); })
-        .def("set_sfr_rng",
-             [](HaloCatalog& self, nb::ndarray<float> array) { self.sfr_rng = array.data(); })
-        .def("set_xray_rng",
-             [](HaloCatalog& self, nb::ndarray<float> array) { self.xray_rng = array.data(); });
+        .def("set_halo_masses", array_setter(&HaloCatalog::halo_masses), array_arg("array"))
+        .def("set_halo_coords", array_setter(&HaloCatalog::halo_coords), array_arg("array"))
+        .def("set_star_rng", array_setter(&HaloCatalog::star_rng), array_arg("array"))
+        .def("set_sfr_rng", array_setter(&HaloCatalog::sfr_rng), array_arg("array"))
+        .def("set_xray_rng", array_setter(&HaloCatalog::xray_rng), array_arg("array"));
 
     // Bind PerturbedHaloCatalog
     nb::class_<PerturbedHaloCatalog>(m, "PerturbedHaloCatalog")
         .def(nb::init<>())
         .def_rw("n_halos", &PerturbedHaloCatalog::n_halos)
         .def_rw("buffer_size", &PerturbedHaloCatalog::buffer_size)
-        .def("set_halo_masses", [](PerturbedHaloCatalog& self,
-                                   nb::ndarray<float> array) { self.halo_masses = array.data(); })
-        .def("set_halo_coords", [](PerturbedHaloCatalog& self,
-                                   nb::ndarray<float> array) { self.halo_coords = array.data(); })
-        .def("set_sfr_acg", [](PerturbedHaloCatalog& self,
-                               nb::ndarray<float> array) { self.sfr_acg = array.data(); })
-        .def("set_stellar_masses_acg",
-             [](PerturbedHaloCatalog& self, nb::ndarray<float> array) {
-                 self.stellar_masses_acg = array.data();
-             })
-        .def("set_n_ion", [](PerturbedHaloCatalog& self,
-                             nb::ndarray<float> array) { self.n_ion = array.data(); })
-        .def("set_xray_luminosity",
-             [](PerturbedHaloCatalog& self, nb::ndarray<float> array) {
-                 self.xray_luminosity = array.data();
-             })
-        .def("set_fesc_weighted_sfr",
-             [](PerturbedHaloCatalog& self, nb::ndarray<float> array) {
-                 self.fesc_weighted_sfr = array.data();
-             })
-        .def("set_stellar_masses_mcg",
-             [](PerturbedHaloCatalog& self, nb::ndarray<float> array) {
-                 self.stellar_masses_mcg = array.data();
-             })
-        .def("set_sfr_mcg", [](PerturbedHaloCatalog& self, nb::ndarray<float> array) {
-            self.sfr_mcg = array.data();
-        });
+        .def("set_halo_masses", array_setter(&PerturbedHaloCatalog::halo_masses),
+             array_arg("array"))
+        .def("set_halo_coords", array_setter(&PerturbedHaloCatalog::halo_coords),
+             array_arg("array"))
+        .def("set_sfr_acg", array_setter(&PerturbedHaloCatalog::sfr_acg), array_arg("array"))
+        .def("set_stellar_masses_acg", array_setter(&PerturbedHaloCatalog::stellar_masses_acg),
+             array_arg("array"))
+        .def("set_n_ion", array_setter(&PerturbedHaloCatalog::n_ion), array_arg("array"))
+        .def("set_xray_luminosity", array_setter(&PerturbedHaloCatalog::xray_luminosity),
+             array_arg("array"))
+        .def("set_fesc_weighted_sfr", array_setter(&PerturbedHaloCatalog::fesc_weighted_sfr),
+             array_arg("array"))
+        .def("set_stellar_masses_mcg", array_setter(&PerturbedHaloCatalog::stellar_masses_mcg),
+             array_arg("array"))
+        .def("set_sfr_mcg", array_setter(&PerturbedHaloCatalog::sfr_mcg), array_arg("array"));
 
     // Bind EmissivityFields (upstream's replacement for HaloBox)
     nb::class_<EmissivityFields>(m, "EmissivityFields")
         .def(nb::init<>())
-        .def("set_halo_mass_density",
-             [](EmissivityFields& self, nb::ndarray<float> array) {
-                 self.halo_mass_density = array.data();
-             })
+        .def("set_halo_mass_density", array_setter(&EmissivityFields::halo_mass_density),
+             array_arg("array"))
         .def("set_stellar_mass_density_acg",
-             [](EmissivityFields& self, nb::ndarray<float> array) {
-                 self.stellar_mass_density_acg = array.data();
-             })
+             array_setter(&EmissivityFields::stellar_mass_density_acg), array_arg("array"))
         .def("set_stellar_mass_density_mcg",
-             [](EmissivityFields& self, nb::ndarray<float> array) {
-                 self.stellar_mass_density_mcg = array.data();
-             })
-        .def("set_halo_number", [](EmissivityFields& self,
-                                   nb::ndarray<float> array) { self.halo_number = array.data(); })
-        .def("set_n_ion",
-             [](EmissivityFields& self, nb::ndarray<float> array) { self.n_ion = array.data(); })
-        .def("set_sfrd_acg",
-             [](EmissivityFields& self, nb::ndarray<float> array) { self.sfrd_acg = array.data(); })
-        .def("set_xray_emissivity",
-             [](EmissivityFields& self, nb::ndarray<float> array) {
-                 self.xray_emissivity = array.data();
-             })
-        .def("set_sfrd_mcg",
-             [](EmissivityFields& self, nb::ndarray<float> array) { self.sfrd_mcg = array.data(); })
-        .def("set_fesc_weighted_sfrd",
-             [](EmissivityFields& self, nb::ndarray<float> array) {
-                 self.fesc_weighted_sfrd = array.data();
-             })
+             array_setter(&EmissivityFields::stellar_mass_density_mcg), array_arg("array"))
+        .def("set_halo_number", array_setter(&EmissivityFields::halo_number), array_arg("array"))
+        .def("set_n_ion", array_setter(&EmissivityFields::n_ion), array_arg("array"))
+        .def("set_sfrd_acg", array_setter(&EmissivityFields::sfrd_acg), array_arg("array"))
+        .def("set_xray_emissivity", array_setter(&EmissivityFields::xray_emissivity),
+             array_arg("array"))
+        .def("set_sfrd_mcg", array_setter(&EmissivityFields::sfrd_mcg), array_arg("array"))
+        .def("set_fesc_weighted_sfrd", array_setter(&EmissivityFields::fesc_weighted_sfrd),
+             array_arg("array"))
         .def_rw("log10_mturn_acg_ave", &EmissivityFields::log10_mturn_acg_ave)
         .def_rw("log10_mturn_mcg_ave", &EmissivityFields::log10_mturn_mcg_ave);
 
@@ -353,102 +317,61 @@ NB_MODULE(c_21cmfast, m) {
     // XraySourceBox and the shell set-up formerly inside ComputeTsBox)
     nb::class_<RadiationFieldsSetup>(m, "RadiationFieldsSetup")
         .def(nb::init<>())
-        .def("set_R_values", [](RadiationFieldsSetup& self,
-                                nb::ndarray<double> array) { self.R_values = array.data(); })
-        .def("set_zpp_avg", [](RadiationFieldsSetup& self,
-                               nb::ndarray<double> array) { self.zpp_avg = array.data(); })
-        .def("set_zpp_edges", [](RadiationFieldsSetup& self,
-                                 nb::ndarray<double> array) { self.zpp_edges = array.data(); })
+        .def("set_R_values", array_setter(&RadiationFieldsSetup::R_values), array_arg("array"))
+        .def("set_zpp_avg", array_setter(&RadiationFieldsSetup::zpp_avg), array_arg("array"))
+        .def("set_zpp_edges", array_setter(&RadiationFieldsSetup::zpp_edges), array_arg("array"))
         .def("set_filtered_sfrd_acg_for_lya",
-             [](RadiationFieldsSetup& self, nb::ndarray<float> array) {
-                 self.filtered_sfrd_acg_for_lya = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::filtered_sfrd_acg_for_lya), array_arg("array"))
         .def("set_filtered_xray_emissivity",
-             [](RadiationFieldsSetup& self, nb::ndarray<float> array) {
-                 self.filtered_xray_emissivity = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::filtered_xray_emissivity), array_arg("array"))
         .def("set_filtered_sfrd_mcg_for_lya",
-             [](RadiationFieldsSetup& self, nb::ndarray<float> array) {
-                 self.filtered_sfrd_mcg_for_lya = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::filtered_sfrd_mcg_for_lya), array_arg("array"))
         .def("set_filtered_sfrd_acg_for_lw",
-             [](RadiationFieldsSetup& self, nb::ndarray<float> array) {
-                 self.filtered_sfrd_acg_for_lw = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::filtered_sfrd_acg_for_lw), array_arg("array"))
         .def("set_filtered_sfrd_mcg_for_lw",
-             [](RadiationFieldsSetup& self, nb::ndarray<float> array) {
-                 self.filtered_sfrd_mcg_for_lw = array.data();
-             })
-        .def("set_freq_int_heat_tbl",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.freq_int_heat_tbl = array.data();
-             })
-        .def("set_freq_int_ion_tbl",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.freq_int_ion_tbl = array.data();
-             })
-        .def("set_freq_int_lya_tbl",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.freq_int_lya_tbl = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::filtered_sfrd_mcg_for_lw), array_arg("array"))
+        .def("set_freq_int_heat_tbl", array_setter(&RadiationFieldsSetup::freq_int_heat_tbl),
+             array_arg("array"))
+        .def("set_freq_int_ion_tbl", array_setter(&RadiationFieldsSetup::freq_int_ion_tbl),
+             array_arg("array"))
+        .def("set_freq_int_lya_tbl", array_setter(&RadiationFieldsSetup::freq_int_lya_tbl),
+             array_arg("array"))
         .def("set_freq_int_heat_tbl_diff",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.freq_int_heat_tbl_diff = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::freq_int_heat_tbl_diff), array_arg("array"))
         .def("set_freq_int_ion_tbl_diff",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.freq_int_ion_tbl_diff = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::freq_int_ion_tbl_diff), array_arg("array"))
         .def("set_freq_int_lya_tbl_diff",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.freq_int_lya_tbl_diff = array.data();
-             })
-        .def("set_inverse_diff", [](RadiationFieldsSetup& self,
-                                    nb::ndarray<float> array) { self.inverse_diff = array.data(); })
-        .def("set_inverse_val_box",
-             [](RadiationFieldsSetup& self, nb::ndarray<float> array) {
-                 self.inverse_val_box = array.data();
-             })
-        .def("set_m_xHII_low_box",
-             [](RadiationFieldsSetup& self, nb::ndarray<int> array) {
-                 self.m_xHII_low_box = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::freq_int_lya_tbl_diff), array_arg("array"))
+        .def("set_inverse_diff", array_setter(&RadiationFieldsSetup::inverse_diff),
+             array_arg("array"))
+        .def("set_inverse_val_box", array_setter(&RadiationFieldsSetup::inverse_val_box),
+             array_arg("array"))
+        .def("set_m_xHII_low_box", array_setter(&RadiationFieldsSetup::m_xHII_low_box),
+             array_arg("array"))
         .def("set_lya_flux_continuum_injected_prefactor_acg",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.lya_flux_continuum_injected_prefactor_acg = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::lya_flux_continuum_injected_prefactor_acg),
+             array_arg("array"))
         .def("set_lya_flux_continuum_injected_prefactor_mcg",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.lya_flux_continuum_injected_prefactor_mcg = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::lya_flux_continuum_injected_prefactor_mcg),
+             array_arg("array"))
         .def("set_lyw_flux_prefactor_acg",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.lyw_flux_prefactor_acg = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::lyw_flux_prefactor_acg), array_arg("array"))
         .def("set_lyw_flux_prefactor_mcg",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.lyw_flux_prefactor_mcg = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::lyw_flux_prefactor_mcg), array_arg("array"))
         .def("set_lya_flux_continuum_prefactor_acg",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.lya_flux_continuum_prefactor_acg = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::lya_flux_continuum_prefactor_acg),
+             array_arg("array"))
         .def("set_lya_flux_injected_prefactor_acg",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.lya_flux_injected_prefactor_acg = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::lya_flux_injected_prefactor_acg),
+             array_arg("array"))
         .def("set_lya_flux_continuum_prefactor_mcg",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.lya_flux_continuum_prefactor_mcg = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::lya_flux_continuum_prefactor_mcg),
+             array_arg("array"))
         .def("set_lya_flux_injected_prefactor_mcg",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.lya_flux_injected_prefactor_mcg = array.data();
-             })
-        .def("set_ave_log10_MturnLW",
-             [](RadiationFieldsSetup& self, nb::ndarray<double> array) {
-                 self.ave_log10_MturnLW = array.data();
-             })
+             array_setter(&RadiationFieldsSetup::lya_flux_injected_prefactor_mcg),
+             array_arg("array"))
+        .def("set_ave_log10_MturnLW", array_setter(&RadiationFieldsSetup::ave_log10_MturnLW),
+             array_arg("array"))
         .def_rw("x_e_ave_zp", &RadiationFieldsSetup::x_e_ave_zp)
         .def_rw("Q_HI_zp", &RadiationFieldsSetup::Q_HI_zp)
         .def_rw("NO_LIGHT", &RadiationFieldsSetup::NO_LIGHT);
@@ -456,48 +379,29 @@ NB_MODULE(c_21cmfast, m) {
     // Bind RadiationFields
     nb::class_<RadiationFields>(m, "RadiationFields")
         .def(nb::init<>())
-        .def("set_xray_heating_rate",
-             [](RadiationFields& self, nb::ndarray<double> array) {
-                 self.xray_heating_rate = array.data();
-             })
-        .def("set_xray_ionization_rate",
-             [](RadiationFields& self, nb::ndarray<double> array) {
-                 self.xray_ionization_rate = array.data();
-             })
-        .def("set_xray_lya_flux",
-             [](RadiationFields& self, nb::ndarray<double> array) {
-                 self.xray_lya_flux = array.data();
-             })
+        .def("set_xray_heating_rate", array_setter(&RadiationFields::xray_heating_rate),
+             array_arg("array"))
+        .def("set_xray_ionization_rate", array_setter(&RadiationFields::xray_ionization_rate),
+             array_arg("array"))
+        .def("set_xray_lya_flux", array_setter(&RadiationFields::xray_lya_flux), array_arg("array"))
         .def("set_lya_flux_continuum_injected",
-             [](RadiationFields& self, nb::ndarray<double> array) {
-                 self.lya_flux_continuum_injected = array.data();
-             })
-        .def("set_lya_flux_continuum",
-             [](RadiationFields& self, nb::ndarray<double> array) {
-                 self.lya_flux_continuum = array.data();
-             })
-        .def("set_lya_flux_injected",
-             [](RadiationFields& self, nb::ndarray<double> array) {
-                 self.lya_flux_injected = array.data();
-             })
-        .def("set_lyw_flux",
-             [](RadiationFields& self, nb::ndarray<double> array) { self.lyw_flux = array.data(); })
+             array_setter(&RadiationFields::lya_flux_continuum_injected), array_arg("array"))
+        .def("set_lya_flux_continuum", array_setter(&RadiationFields::lya_flux_continuum),
+             array_arg("array"))
+        .def("set_lya_flux_injected", array_setter(&RadiationFields::lya_flux_injected),
+             array_arg("array"))
+        .def("set_lyw_flux", array_setter(&RadiationFields::lyw_flux), array_arg("array"))
         .def_rw("Q_HI", &RadiationFields::Q_HI);
 
     // Bind TsBox
     nb::class_<TsBox>(m, "TsBox")
         .def(nb::init<>())
-        .def("set_spin_temperature",
-             [](TsBox& self, nb::ndarray<float> array) { self.spin_temperature = array.data(); })
-        .def("set_xray_ionised_fraction",
-             [](TsBox& self, nb::ndarray<float> array) {
-                 self.xray_ionised_fraction = array.data();
-             })
-        .def(
-            "set_kinetic_temp_neutral",
-            [](TsBox& self, nb::ndarray<float> array) { self.kinetic_temp_neutral = array.data(); })
-        .def("set_J_21_LW",
-             [](TsBox& self, nb::ndarray<float> array) { self.J_21_LW = array.data(); })
+        .def("set_spin_temperature", array_setter(&TsBox::spin_temperature), array_arg("array"))
+        .def("set_xray_ionised_fraction", array_setter(&TsBox::xray_ionised_fraction),
+             array_arg("array"))
+        .def("set_kinetic_temp_neutral", array_setter(&TsBox::kinetic_temp_neutral),
+             array_arg("array"))
+        .def("set_J_21_LW", array_setter(&TsBox::J_21_LW), array_arg("array"))
         .def_rw("Q_HI", &TsBox::Q_HI);
 
     // Bind IonizedBox
@@ -507,43 +411,27 @@ NB_MODULE(c_21cmfast, m) {
         .def_rw("nion_unconditional_mcg", &IonizedBox::nion_unconditional_mcg)
         .def_rw("log10_mturn_ave_acg", &IonizedBox::log10_mturn_ave_acg)
         .def_rw("log10_mturn_ave_mcg", &IonizedBox::log10_mturn_ave_mcg)
-        .def("set_neutral_fraction",
-             [](IonizedBox& self, nb::ndarray<float> array) {
-                 self.neutral_fraction = array.data();
-             })
-        .def("set_ionisation_rate_G12",
-             [](IonizedBox& self, nb::ndarray<float> array) {
-                 self.ionisation_rate_G12 = array.data();
-             })
-        .def("set_mean_free_path",
-             [](IonizedBox& self, nb::ndarray<float> array) { self.mean_free_path = array.data(); })
-        .def("set_z_reion",
-             [](IonizedBox& self, nb::ndarray<float> array) { self.z_reion = array.data(); })
-        .def("set_cumulative_recombinations",
-             [](IonizedBox& self, nb::ndarray<float> array) {
-                 self.cumulative_recombinations = array.data();
-             })
-        .def("set_kinetic_temperature",
-             [](IonizedBox& self, nb::ndarray<float> array) {
-                 self.kinetic_temperature = array.data();
-             })
+        .def("set_neutral_fraction", array_setter(&IonizedBox::neutral_fraction),
+             array_arg("array"))
+        .def("set_ionisation_rate_G12", array_setter(&IonizedBox::ionisation_rate_G12),
+             array_arg("array"))
+        .def("set_mean_free_path", array_setter(&IonizedBox::mean_free_path), array_arg("array"))
+        .def("set_z_reion", array_setter(&IonizedBox::z_reion), array_arg("array"))
+        .def("set_cumulative_recombinations", array_setter(&IonizedBox::cumulative_recombinations),
+             array_arg("array"))
+        .def("set_kinetic_temperature", array_setter(&IonizedBox::kinetic_temperature),
+             array_arg("array"))
         .def("set_nion_conditional_filtered_acg",
-             [](IonizedBox& self, nb::ndarray<float> array) {
-                 self.nion_conditional_filtered_acg = array.data();
-             })
-        .def("set_nion_conditional_filtered_mcg", [](IonizedBox& self, nb::ndarray<float> array) {
-            self.nion_conditional_filtered_mcg = array.data();
-        });
+             array_setter(&IonizedBox::nion_conditional_filtered_acg), array_arg("array"))
+        .def("set_nion_conditional_filtered_mcg",
+             array_setter(&IonizedBox::nion_conditional_filtered_mcg), array_arg("array"));
 
     // Bind BrightnessTemp
     nb::class_<BrightnessTemp>(m, "BrightnessTemp")
         .def(nb::init<>())
-        .def("set_brightness_temp",
-             [](BrightnessTemp& self, nb::ndarray<float> array) {
-                 self.brightness_temp = array.data();
-             })
-        .def("set_tau_21",
-             [](BrightnessTemp& self, nb::ndarray<float> array) { self.tau_21 = array.data(); });
+        .def("set_brightness_temp", array_setter(&BrightnessTemp::brightness_temp),
+             array_arg("array"))
+        .def("set_tau_21", array_setter(&BrightnessTemp::tau_21), array_arg("array"));
 
     // Function Bindings
     // A function whose C version returns a status code returns that code unchanged, as it
@@ -565,43 +453,56 @@ NB_MODULE(c_21cmfast, m) {
 
     // PHOTON CONSERVATION MODEL FUNCTIONS
     m.def("InitialisePhotonCons", &InitialisePhotonCons);
-    m.def("PhotonCons_Calibration",
-          [](nb::ndarray<double> z_estimate, nb::ndarray<double> xH_estimate) {
-              int n_spline = z_estimate.size();
-              if (xH_estimate.size() != n_spline) {
-                  throw std::runtime_error("Array sizes do not match the specified NSpline.");
-              }
-              return PhotonCons_Calibration(z_estimate.data(), xH_estimate.data(), n_spline);
-          });
-    m.def("ComputeZstart_PhotonCons", [](nb::ndarray<double> zstart) {
-        if (zstart.size() != 1) {
-            throw std::runtime_error("zstart array must have size 1.");
-        }
-        return ComputeZstart_PhotonCons(zstart.data());
-    });
-    m.def("adjust_redshifts_for_photoncons",
-          [](double z_step_factor, nb::ndarray<float> redshift, nb::ndarray<float> stored_redshift,
-             nb::ndarray<float> absolute_delta_z) {
-              adjust_redshifts_for_photoncons(z_step_factor, redshift.data(),
-                                              stored_redshift.data(), absolute_delta_z.data());
-          });
+    m.def(
+        "PhotonCons_Calibration",
+        [](carray<const double> z_estimate, carray<const double> xH_estimate) {
+            int n_spline = z_estimate.size();
+            if (xH_estimate.size() != n_spline) {
+                throw std::runtime_error("Array sizes do not match the specified NSpline.");
+            }
+            return PhotonCons_Calibration(input_data(z_estimate), input_data(xH_estimate),
+                                          n_spline);
+        },
+        array_arg("z_estimate"), array_arg("xH_estimate"));
+    m.def(
+        "ComputeZstart_PhotonCons",
+        [](carray<double> zstart) {
+            if (zstart.size() != 1) {
+                throw std::runtime_error("zstart array must have size 1.");
+            }
+            return ComputeZstart_PhotonCons(zstart.data());
+        },
+        array_arg("zstart"));
+    m.def(
+        "adjust_redshifts_for_photoncons",
+        [](double z_step_factor, carray<float> redshift, carray<float> stored_redshift,
+           carray<float> absolute_delta_z) {
+            adjust_redshifts_for_photoncons(z_step_factor, redshift.data(), stored_redshift.data(),
+                                            absolute_delta_z.data());
+        },
+        nb::arg("z_step_factor"), array_arg("redshift"), array_arg("stored_redshift"),
+        array_arg("absolute_delta_z"));
     m.def("determine_deltaz_for_photoncons", &determine_deltaz_for_photoncons);
-    m.def("ObtainPhotonConsData",
-          [](nb::ndarray<double> z_at_Q_data, nb::ndarray<double> Q_data,
-             nb::ndarray<int> Ndata_analytic, nb::ndarray<double> z_cal_data,
-             nb::ndarray<double> nf_cal_data, nb::ndarray<int> Ndata_calibration,
-             nb::ndarray<double> PhotonCons_NFdata, nb::ndarray<double> PhotonCons_deltaz,
-             nb::ndarray<int> Ndata_PhotonCons) {
-              if (Ndata_analytic.size() != 1 || Ndata_calibration.size() != 1 ||
-                  Ndata_PhotonCons.size() != 1) {
-                  throw std::runtime_error(
-                      "Ndata_analytic, Ndata_calibration, and Ndata_PhotonCons must have size 1.");
-              }
-              return ObtainPhotonConsData(z_at_Q_data.data(), Q_data.data(), Ndata_analytic.data(),
-                                          z_cal_data.data(), nf_cal_data.data(),
-                                          Ndata_calibration.data(), PhotonCons_NFdata.data(),
-                                          PhotonCons_deltaz.data(), Ndata_PhotonCons.data());
-          });
+    m.def(
+        "ObtainPhotonConsData",
+        [](carray<double> z_at_Q_data, carray<double> Q_data, carray<int> Ndata_analytic,
+           carray<double> z_cal_data, carray<double> nf_cal_data, carray<int> Ndata_calibration,
+           carray<double> PhotonCons_NFdata, carray<double> PhotonCons_deltaz,
+           carray<int> Ndata_PhotonCons) {
+            if (Ndata_analytic.size() != 1 || Ndata_calibration.size() != 1 ||
+                Ndata_PhotonCons.size() != 1) {
+                throw std::runtime_error(
+                    "Ndata_analytic, Ndata_calibration, and Ndata_PhotonCons must have size 1.");
+            }
+            return ObtainPhotonConsData(z_at_Q_data.data(), Q_data.data(), Ndata_analytic.data(),
+                                        z_cal_data.data(), nf_cal_data.data(),
+                                        Ndata_calibration.data(), PhotonCons_NFdata.data(),
+                                        PhotonCons_deltaz.data(), Ndata_PhotonCons.data());
+        },
+        array_arg("z_at_Q_data"), array_arg("Q_data"), array_arg("Ndata_analytic"),
+        array_arg("z_cal_data"), array_arg("nf_cal_data"), array_arg("Ndata_calibration"),
+        array_arg("PhotonCons_NFdata"), array_arg("PhotonCons_deltaz"),
+        array_arg("Ndata_PhotonCons"));
     m.def("FreePhotonConsMemory", &FreePhotonConsMemory);
     m.def("Free_cosmo_tables_global", &Free_cosmo_tables_global);
     m.def("set_alphacons_params", &set_alphacons_params);
@@ -609,36 +510,43 @@ NB_MODULE(c_21cmfast, m) {
     // Non-OutputStruct data products
     // ComputeLF(component, n_bins_mass, z_LF, M_TURNs_ACG, M_TURNs_MCG, M_uv_z, M_h_z, log10phi)
     // returns the C status code; the number of redshifts is taken from z_LF.
-    m.def("ComputeLF",
-          [](int component, size_t n_bins_mass, nb::ndarray<double> z_LF,
-             nb::ndarray<double> M_TURNs_ACG, nb::ndarray<double> M_TURNs_MCG,
-             nb::ndarray<double> M_uv_z, nb::ndarray<double> M_h_z, nb::ndarray<double> log10phi) {
-              size_t n_redshifts = z_LF.size();
-              if (M_TURNs_ACG.size() != n_redshifts || M_TURNs_MCG.size() != n_redshifts ||
-                  M_uv_z.size() != n_redshifts * n_bins_mass ||
-                  M_h_z.size() != n_redshifts * n_bins_mass ||
-                  log10phi.size() != n_redshifts * n_bins_mass) {
-                  throw std::runtime_error(
-                      "ComputeLF: array size mismatch for " + std::to_string(n_redshifts) +
-                      " redshifts and " + std::to_string(n_bins_mass) + " mass bins: M_TURNs_ACG " +
-                      std::to_string(M_TURNs_ACG.size()) + ", M_TURNs_MCG " +
-                      std::to_string(M_TURNs_MCG.size()) + ", M_uv_z " +
-                      std::to_string(M_uv_z.size()) + ", M_h_z " + std::to_string(M_h_z.size()) +
-                      ", log10phi " + std::to_string(log10phi.size()));
-              }
-              return ComputeLF(n_bins_mass, component, n_redshifts, z_LF.data(), M_TURNs_ACG.data(),
-                               M_TURNs_MCG.data(), M_uv_z.data(), M_h_z.data(), log10phi.data());
-          });
-    m.def("ComputeTau",
-          [](nb::ndarray<float> redshifts, nb::ndarray<float> global_xHI, float z_re_HeII) {
-              size_t n_redshifts = redshifts.shape(0);
-              if (global_xHI.shape(0) != n_redshifts) {
-                  throw std::runtime_error("XHI array size" + std::to_string(global_xHI.shape(0)) +
-                                           "does not match the number of redshifts." +
-                                           std::to_string(n_redshifts));
-              }
-              return ComputeTau(n_redshifts, redshifts.data(), global_xHI.data(), z_re_HeII);
-          });
+    m.def(
+        "ComputeLF",
+        [](int component, size_t n_bins_mass, carray<const double> z_LF,
+           carray<const double> M_TURNs_ACG, carray<const double> M_TURNs_MCG,
+           carray<double> M_uv_z, carray<double> M_h_z, carray<double> log10phi) {
+            size_t n_redshifts = z_LF.size();
+            if (M_TURNs_ACG.size() != n_redshifts || M_TURNs_MCG.size() != n_redshifts ||
+                M_uv_z.size() != n_redshifts * n_bins_mass ||
+                M_h_z.size() != n_redshifts * n_bins_mass ||
+                log10phi.size() != n_redshifts * n_bins_mass) {
+                throw std::runtime_error(
+                    "ComputeLF: array size mismatch for " + std::to_string(n_redshifts) +
+                    " redshifts and " + std::to_string(n_bins_mass) + " mass bins: M_TURNs_ACG " +
+                    std::to_string(M_TURNs_ACG.size()) + ", M_TURNs_MCG " +
+                    std::to_string(M_TURNs_MCG.size()) + ", M_uv_z " +
+                    std::to_string(M_uv_z.size()) + ", M_h_z " + std::to_string(M_h_z.size()) +
+                    ", log10phi " + std::to_string(log10phi.size()));
+            }
+            return ComputeLF(n_bins_mass, component, n_redshifts, input_data(z_LF),
+                             input_data(M_TURNs_ACG), input_data(M_TURNs_MCG), M_uv_z.data(),
+                             M_h_z.data(), log10phi.data());
+        },
+        nb::arg("component"), nb::arg("n_bins_mass"), array_arg("z_LF"), array_arg("M_TURNs_ACG"),
+        array_arg("M_TURNs_MCG"), array_arg("M_uv_z"), array_arg("M_h_z"), array_arg("log10phi"));
+    m.def(
+        "ComputeTau",
+        [](carray<const float> redshifts, carray<const float> global_xHI, float z_re_HeII) {
+            size_t n_redshifts = redshifts.shape(0);
+            if (global_xHI.shape(0) != n_redshifts) {
+                throw std::runtime_error("XHI array size" + std::to_string(global_xHI.shape(0)) +
+                                         "does not match the number of redshifts." +
+                                         std::to_string(n_redshifts));
+            }
+            return ComputeTau(n_redshifts, input_data(redshifts), input_data(global_xHI),
+                              z_re_HeII);
+        },
+        array_arg("redshifts"), array_arg("global_xHI"), nb::arg("z_re_HeII"));
 
     // Initialisation functions needed in the wrapper
 
@@ -661,189 +569,235 @@ NB_MODULE(c_21cmfast, m) {
 
     // Integration routines
     // TODO: it may be a better choice to rewrite integral_wrappers in C++ directly
-    m.def("get_sigma", [](nb::ndarray<double> mass_values, nb::ndarray<double> sigma_out,
-                          nb::ndarray<double> dsigmasqdm_out) {
-        size_t n_masses = mass_values.shape(0);
-        if (sigma_out.shape(0) != n_masses || dsigmasqdm_out.shape(0) != n_masses) {
-            throw std::runtime_error("Array sizes do not match the number of masses.");
-        }
-        get_sigma(n_masses, mass_values.data(), sigma_out.data(), dsigmasqdm_out.data());
-    });
+    m.def(
+        "get_sigma",
+        [](carray<const double> mass_values, carray<double> sigma_out,
+           carray<double> dsigmasqdm_out) {
+            size_t n_masses = mass_values.shape(0);
+            if (sigma_out.shape(0) != n_masses || dsigmasqdm_out.shape(0) != n_masses) {
+                throw std::runtime_error("Array sizes do not match the number of masses.");
+            }
+            get_sigma(n_masses, input_data(mass_values), sigma_out.data(), dsigmasqdm_out.data());
+        },
+        array_arg("mass_values"), array_arg("sigma_out"), array_arg("dsigmasqdm_out"));
 
-    m.def("get_condition_integrals",
-          [](double redshift, double z_prev, nb::ndarray<double> cond_values,
-             nb::ndarray<double> out_n_exp, nb::ndarray<double> out_m_exp) {
-              size_t n_conditions = cond_values.shape(0);
-              if (out_n_exp.shape(0) != n_conditions || out_m_exp.shape(0) != n_conditions) {
-                  throw std::runtime_error("Array sizes do not match the number of conditions.");
-              }
-              get_condition_integrals(redshift, z_prev, n_conditions, cond_values.data(),
-                                      out_n_exp.data(), out_m_exp.data());
-          });
+    m.def(
+        "get_condition_integrals",
+        [](double redshift, double z_prev, carray<const double> cond_values,
+           carray<double> out_n_exp, carray<double> out_m_exp) {
+            size_t n_conditions = cond_values.shape(0);
+            if (out_n_exp.shape(0) != n_conditions || out_m_exp.shape(0) != n_conditions) {
+                throw std::runtime_error("Array sizes do not match the number of conditions.");
+            }
+            get_condition_integrals(redshift, z_prev, n_conditions, input_data(cond_values),
+                                    out_n_exp.data(), out_m_exp.data());
+        },
+        nb::arg("redshift"), nb::arg("z_prev"), array_arg("cond_values"), array_arg("out_n_exp"),
+        array_arg("out_m_exp"));
 
-    m.def("get_halo_chmf_interval",
-          [](double redshift, double z_prev, nb::ndarray<double> cond_values,
-             nb::ndarray<double> lnM_lo, nb::ndarray<double> lnM_hi, nb::ndarray<double> out_n) {
-              size_t n_conditions = cond_values.shape(0);
-              size_t n_masslim = lnM_lo.shape(0);
-              if (lnM_hi.shape(0) != n_masslim || out_n.shape(0) != n_conditions ||
-                  out_n.shape(1) != n_masslim) {
-                  throw std::runtime_error("Array sizes do not match the specified dimensions.");
-              }
-              get_halo_chmf_interval(redshift, z_prev, n_conditions, cond_values.data(), n_masslim,
-                                     lnM_lo.data(), lnM_hi.data(), out_n.data());
-          });
+    m.def(
+        "get_halo_chmf_interval",
+        [](double redshift, double z_prev, carray<const double> cond_values,
+           carray<const double> lnM_lo, carray<const double> lnM_hi, carray<double> out_n) {
+            size_t n_conditions = cond_values.shape(0);
+            size_t n_masslim = lnM_lo.shape(0);
+            if (lnM_hi.shape(0) != n_masslim || out_n.shape(0) != n_conditions ||
+                out_n.shape(1) != n_masslim) {
+                throw std::runtime_error("Array sizes do not match the specified dimensions.");
+            }
+            get_halo_chmf_interval(redshift, z_prev, n_conditions, input_data(cond_values),
+                                   n_masslim, input_data(lnM_lo), input_data(lnM_hi), out_n.data());
+        },
+        nb::arg("redshift"), nb::arg("z_prev"), array_arg("cond_values"), array_arg("lnM_lo"),
+        array_arg("lnM_hi"), array_arg("out_n"));
 
-    m.def("get_halomass_at_probability",
-          [](double redshift, double z_prev, nb::ndarray<double> cond_values,
-             nb::ndarray<double> probabilities, nb::ndarray<double> out_mass) {
-              size_t n_conditions = cond_values.shape(0) * cond_values.shape(1);
-              if (probabilities.shape(0) * probabilities.shape(1) != n_conditions ||
-                  out_mass.shape(0) * out_mass.shape(1) != n_conditions) {
-                  throw std::runtime_error("Array sizes do not match the number of conditions.");
-              }
-              get_halomass_at_probability(redshift, z_prev, n_conditions, cond_values.data(),
-                                          probabilities.data(), out_mass.data());
-          });
+    m.def(
+        "get_halomass_at_probability",
+        [](double redshift, double z_prev, carray<const double> cond_values,
+           carray<const double> probabilities, carray<double> out_mass) {
+            size_t n_conditions = cond_values.shape(0) * cond_values.shape(1);
+            if (probabilities.shape(0) * probabilities.shape(1) != n_conditions ||
+                out_mass.shape(0) * out_mass.shape(1) != n_conditions) {
+                throw std::runtime_error("Array sizes do not match the number of conditions.");
+            }
+            get_halomass_at_probability(redshift, z_prev, n_conditions, input_data(cond_values),
+                                        input_data(probabilities), out_mass.data());
+        },
+        nb::arg("redshift"), nb::arg("z_prev"), array_arg("cond_values"),
+        array_arg("probabilities"), array_arg("out_mass"));
 
-    m.def("get_unconditional_sfrd",
-          [](nb::ndarray<double> redshifts, nb::ndarray<double> log10_turnovers_acg,
-             nb::ndarray<double> log10_turnovers_mcg, nb::ndarray<double> out_sfrd_acg,
-             nb::ndarray<double> out_sfrd_mcg) {
-              size_t n_redshift = redshifts.size();
-              if (log10_turnovers_acg.size() != n_redshift ||
-                  log10_turnovers_mcg.size() != n_redshift || out_sfrd_acg.size() != n_redshift ||
-                  out_sfrd_mcg.size() != n_redshift) {
-                  throw std::runtime_error("Array sizes do not match the number of redshifts.");
-              }
-              get_unconditional_sfrd(n_redshift, redshifts.data(), log10_turnovers_acg.data(),
-                                     log10_turnovers_mcg.data(), out_sfrd_acg.data(),
-                                     out_sfrd_mcg.data());
-          });
+    m.def(
+        "get_unconditional_sfrd",
+        [](carray<const double> redshifts, carray<const double> log10_turnovers_acg,
+           carray<const double> log10_turnovers_mcg, carray<double> out_sfrd_acg,
+           carray<double> out_sfrd_mcg) {
+            size_t n_redshift = redshifts.size();
+            if (log10_turnovers_acg.size() != n_redshift ||
+                log10_turnovers_mcg.size() != n_redshift || out_sfrd_acg.size() != n_redshift ||
+                out_sfrd_mcg.size() != n_redshift) {
+                throw std::runtime_error("Array sizes do not match the number of redshifts.");
+            }
+            get_unconditional_sfrd(n_redshift, input_data(redshifts),
+                                   input_data(log10_turnovers_acg), input_data(log10_turnovers_mcg),
+                                   out_sfrd_acg.data(), out_sfrd_mcg.data());
+        },
+        array_arg("redshifts"), array_arg("log10_turnovers_acg"), array_arg("log10_turnovers_mcg"),
+        array_arg("out_sfrd_acg"), array_arg("out_sfrd_mcg"));
 
-    m.def("get_unconditional_nion",
-          [](nb::ndarray<double> redshifts, nb::ndarray<double> log10_turnovers_acg,
-             nb::ndarray<double> log10_turnovers_mcg, nb::ndarray<double> out_nion_acg,
-             nb::ndarray<double> out_nion_mcg) {
-              size_t n_redshift = redshifts.size();
-              if (log10_turnovers_acg.size() != n_redshift ||
-                  log10_turnovers_mcg.size() != n_redshift || out_nion_acg.size() != n_redshift ||
-                  out_nion_mcg.size() != n_redshift) {
-                  throw std::runtime_error("Array sizes do not match the number of redshifts.");
-              }
-              get_unconditional_nion(n_redshift, redshifts.data(), log10_turnovers_acg.data(),
-                                     log10_turnovers_mcg.data(), out_nion_acg.data(),
-                                     out_nion_mcg.data());
-          });
+    m.def(
+        "get_unconditional_nion",
+        [](carray<const double> redshifts, carray<const double> log10_turnovers_acg,
+           carray<const double> log10_turnovers_mcg, carray<double> out_nion_acg,
+           carray<double> out_nion_mcg) {
+            size_t n_redshift = redshifts.size();
+            if (log10_turnovers_acg.size() != n_redshift ||
+                log10_turnovers_mcg.size() != n_redshift || out_nion_acg.size() != n_redshift ||
+                out_nion_mcg.size() != n_redshift) {
+                throw std::runtime_error("Array sizes do not match the number of redshifts.");
+            }
+            get_unconditional_nion(n_redshift, input_data(redshifts),
+                                   input_data(log10_turnovers_acg), input_data(log10_turnovers_mcg),
+                                   out_nion_acg.data(), out_nion_mcg.data());
+        },
+        array_arg("redshifts"), array_arg("log10_turnovers_acg"), array_arg("log10_turnovers_mcg"),
+        array_arg("out_nion_acg"), array_arg("out_nion_mcg"));
 
-    m.def("get_conditional_fcoll_eps",
-          [](double redshift, double R, nb::ndarray<double> densities,
-             nb::ndarray<double> out_fcoll, nb::ndarray<double> out_dfcoll) {
-              size_t n_densities = densities.size();
-              if (out_fcoll.size() != n_densities || out_dfcoll.size() != n_densities) {
-                  throw std::runtime_error("Array sizes do not match the number of densities.");
-              }
-              get_conditional_fcoll_eps(redshift, R, n_densities, densities.data(),
-                                        out_fcoll.data(), out_dfcoll.data());
-          });
+    m.def(
+        "get_conditional_fcoll_eps",
+        [](double redshift, double R, carray<const double> densities, carray<double> out_fcoll,
+           carray<double> out_dfcoll) {
+            size_t n_densities = densities.size();
+            if (out_fcoll.size() != n_densities || out_dfcoll.size() != n_densities) {
+                throw std::runtime_error("Array sizes do not match the number of densities.");
+            }
+            get_conditional_fcoll_eps(redshift, R, n_densities, input_data(densities),
+                                      out_fcoll.data(), out_dfcoll.data());
+        },
+        nb::arg("redshift"), nb::arg("R"), array_arg("densities"), array_arg("out_fcoll"),
+        array_arg("out_dfcoll"));
 
-    m.def("get_conditional_sfrd",
-          [](double redshift, double R, nb::ndarray<double> densities, double log10_mturn_acg,
-             double log10_mturn_mcg, nb::ndarray<double> out_sfrd_acg,
-             nb::ndarray<double> out_sfrd_mcg) {
-              size_t n_densities = densities.size();
-              if (out_sfrd_acg.size() != n_densities || out_sfrd_mcg.size() != n_densities) {
-                  throw std::runtime_error("Array sizes do not match the number of densities.");
-              }
-              get_conditional_sfrd(redshift, R, n_densities, densities.data(), log10_mturn_acg,
-                                   log10_mturn_mcg, out_sfrd_acg.data(), out_sfrd_mcg.data());
-          });
+    m.def(
+        "get_conditional_sfrd",
+        [](double redshift, double R, carray<const double> densities, double log10_mturn_acg,
+           double log10_mturn_mcg, carray<double> out_sfrd_acg, carray<double> out_sfrd_mcg) {
+            size_t n_densities = densities.size();
+            if (out_sfrd_acg.size() != n_densities || out_sfrd_mcg.size() != n_densities) {
+                throw std::runtime_error("Array sizes do not match the number of densities.");
+            }
+            get_conditional_sfrd(redshift, R, n_densities, input_data(densities), log10_mturn_acg,
+                                 log10_mturn_mcg, out_sfrd_acg.data(), out_sfrd_mcg.data());
+        },
+        nb::arg("redshift"), nb::arg("R"), array_arg("densities"), nb::arg("log10_mturn_acg"),
+        nb::arg("log10_mturn_mcg"), array_arg("out_sfrd_acg"), array_arg("out_sfrd_mcg"));
 
-    m.def("get_conditional_nion",
-          [](double redshift, double R, nb::ndarray<double> densities, double log10_mturn_acg,
-             double log10_mturn_mcg, nb::ndarray<double> out_nion_acg,
-             nb::ndarray<double> out_nion_mcg) {
-              size_t n_densities = densities.size();
-              if (out_nion_acg.size() != n_densities || out_nion_mcg.size() != n_densities) {
-                  throw std::runtime_error("Array sizes do not match the number of densities.");
-              }
-              get_conditional_nion(redshift, R, n_densities, densities.data(), log10_mturn_acg,
-                                   log10_mturn_mcg, out_nion_acg.data(), out_nion_mcg.data());
-          });
+    m.def(
+        "get_conditional_nion",
+        [](double redshift, double R, carray<const double> densities, double log10_mturn_acg,
+           double log10_mturn_mcg, carray<double> out_nion_acg, carray<double> out_nion_mcg) {
+            size_t n_densities = densities.size();
+            if (out_nion_acg.size() != n_densities || out_nion_mcg.size() != n_densities) {
+                throw std::runtime_error("Array sizes do not match the number of densities.");
+            }
+            get_conditional_nion(redshift, R, n_densities, input_data(densities), log10_mturn_acg,
+                                 log10_mturn_mcg, out_nion_acg.data(), out_nion_mcg.data());
+        },
+        nb::arg("redshift"), nb::arg("R"), array_arg("densities"), nb::arg("log10_mturn_acg"),
+        nb::arg("log10_mturn_mcg"), array_arg("out_nion_acg"), array_arg("out_nion_mcg"));
 
-    m.def("get_conditional_xray_emissivity",
-          [](double redshift, double R, nb::ndarray<double> densities, double log10_mturn_acg,
-             double log10_mturn_mcg, nb::ndarray<double> out_xray) {
-              size_t n_densities = densities.size();
-              if (out_xray.size() != n_densities) {
-                  throw std::runtime_error("Array sizes do not match the number of densities.");
-              }
-              get_conditional_xray_emissivity(redshift, R, n_densities, densities.data(),
-                                              log10_mturn_acg, log10_mturn_mcg, out_xray.data());
-          });
+    m.def(
+        "get_conditional_xray_emissivity",
+        [](double redshift, double R, carray<const double> densities, double log10_mturn_acg,
+           double log10_mturn_mcg, carray<double> out_xray) {
+            size_t n_densities = densities.size();
+            if (out_xray.size() != n_densities) {
+                throw std::runtime_error("Array sizes do not match the number of densities.");
+            }
+            get_conditional_xray_emissivity(redshift, R, n_densities, input_data(densities),
+                                            log10_mturn_acg, log10_mturn_mcg, out_xray.data());
+        },
+        nb::arg("redshift"), nb::arg("R"), array_arg("densities"), nb::arg("log10_mturn_acg"),
+        nb::arg("log10_mturn_mcg"), array_arg("out_xray"));
 
     // Error framework testing
     m.def("SomethingThatCatches", &SomethingThatCatches);
-    m.def("FunctionThatCatches", [](bool sub_func, bool pass, nb::ndarray<double> answer) {
-        return FunctionThatCatches(sub_func, pass, answer.data());
-    });
+    m.def(
+        "FunctionThatCatches",
+        [](bool sub_func, bool pass, carray<double> answer) {
+            return FunctionThatCatches(sub_func, pass, answer.data());
+        },
+        nb::arg("sub_func"), nb::arg("pass"), array_arg("answer"));
     m.def("FunctionThatThrows", &FunctionThatThrows);
 
     // Test outputs for specific models
-    m.def("single_test_sample",
-          [](unsigned long long int seed, nb::ndarray<float> conditions,
-             nb::ndarray<float> cond_crd, double z_out, double z_in, nb::ndarray<int> out_n_tot,
-             nb::ndarray<int> out_n_cell, nb::ndarray<double> out_n_exp,
-             nb::ndarray<double> out_m_cell, nb::ndarray<double> out_m_exp,
-             nb::ndarray<float> out_halo_masses, nb::ndarray<float> out_halo_coords) {
-              size_t n_condition = conditions.shape(0);
-              if (cond_crd.shape(0) != n_condition || cond_crd.shape(1) != 3) {
-                  throw std::runtime_error("cond_crd must have shape (n_condition, 3).");
-              }
-              if (out_n_cell.shape(0) != n_condition || out_n_exp.shape(0) != n_condition ||
-                  out_m_cell.shape(0) != n_condition || out_m_exp.shape(0) != n_condition) {
-                  throw std::runtime_error("Output arrays must match the number of conditions.");
-              }
-              return single_test_sample(seed, n_condition, conditions.data(), cond_crd.data(),
-                                        z_out, z_in, out_n_tot.data(), out_n_cell.data(),
-                                        out_n_exp.data(), out_m_cell.data(), out_m_exp.data(),
-                                        out_halo_masses.data(), out_halo_coords.data());
-          });
+    m.def(
+        "single_test_sample",
+        [](unsigned long long int seed, carray<const float> conditions,
+           carray<const float> cond_crd, double z_out, double z_in, carray<int> out_n_tot,
+           carray<int> out_n_cell, carray<double> out_n_exp, carray<double> out_m_cell,
+           carray<double> out_m_exp, carray<float> out_halo_masses, carray<float> out_halo_coords) {
+            size_t n_condition = conditions.shape(0);
+            if (cond_crd.shape(0) != n_condition || cond_crd.shape(1) != 3) {
+                throw std::runtime_error("cond_crd must have shape (n_condition, 3).");
+            }
+            if (out_n_cell.shape(0) != n_condition || out_n_exp.shape(0) != n_condition ||
+                out_m_cell.shape(0) != n_condition || out_m_exp.shape(0) != n_condition) {
+                throw std::runtime_error("Output arrays must match the number of conditions.");
+            }
+            return single_test_sample(
+                seed, n_condition, input_data(conditions), input_data(cond_crd), z_out, z_in,
+                out_n_tot.data(), out_n_cell.data(), out_n_exp.data(), out_m_cell.data(),
+                out_m_exp.data(), out_halo_masses.data(), out_halo_coords.data());
+        },
+        nb::arg("seed"), array_arg("conditions"), array_arg("cond_crd"), nb::arg("z_out"),
+        nb::arg("z_in"), array_arg("out_n_tot"), array_arg("out_n_cell"), array_arg("out_n_exp"),
+        array_arg("out_m_cell"), array_arg("out_m_exp"), array_arg("out_halo_masses"),
+        array_arg("out_halo_coords"));
 
     // test_halo_props writes 11 properties per halo (EmissivityFields.c, test_halo_props).
-    m.def("test_halo_props", [](double redshift, nb::ndarray<float> vcb_grid,
-                                nb::ndarray<float> J21_LW_grid, nb::ndarray<float> z_re_grid,
-                                nb::ndarray<float> Gamma12_ion_grid, nb::ndarray<float> halo_masses,
-                                nb::ndarray<float> halo_coords, nb::ndarray<float> star_rng,
-                                nb::ndarray<float> sfr_rng, nb::ndarray<float> xray_rng,
-                                nb::ndarray<float> halo_props_out) {
-        const size_t n_props = 11;
-        size_t n_halos = halo_masses.size();
-        if (halo_coords.size() != 3 * n_halos || star_rng.size() != n_halos ||
-            sfr_rng.size() != n_halos || xray_rng.size() != n_halos ||
-            halo_props_out.size() != n_props * n_halos) {
-            throw std::runtime_error("test_halo_props: array sizes do not match " +
-                                     std::to_string(n_halos) + " halos: halo_coords " +
-                                     std::to_string(halo_coords.size()) + " (want 3 per halo)" +
-                                     ", star_rng " + std::to_string(star_rng.size()) +
-                                     ", sfr_rng " + std::to_string(sfr_rng.size()) + ", xray_rng " +
-                                     std::to_string(xray_rng.size()) + ", halo_props_out " +
-                                     std::to_string(halo_props_out.size()) + " (want 11 per halo)");
-        }
-        return test_halo_props(redshift, vcb_grid.data(), J21_LW_grid.data(), z_re_grid.data(),
-                               Gamma12_ion_grid.data(), n_halos, halo_masses.data(),
-                               halo_coords.data(), star_rng.data(), sfr_rng.data(), xray_rng.data(),
-                               halo_props_out.data());
-    });
+    m.def(
+        "test_halo_props",
+        [](double redshift, carray<const float> vcb_grid, carray<const float> J21_LW_grid,
+           carray<const float> z_re_grid, carray<const float> Gamma12_ion_grid,
+           carray<const float> halo_masses, carray<const float> halo_coords,
+           carray<const float> star_rng, carray<const float> sfr_rng, carray<const float> xray_rng,
+           carray<float> halo_props_out) {
+            const size_t n_props = 11;
+            size_t n_halos = halo_masses.size();
+            if (halo_coords.size() != 3 * n_halos || star_rng.size() != n_halos ||
+                sfr_rng.size() != n_halos || xray_rng.size() != n_halos ||
+                halo_props_out.size() != n_props * n_halos) {
+                throw std::runtime_error(
+                    "test_halo_props: array sizes do not match " + std::to_string(n_halos) +
+                    " halos: halo_coords " + std::to_string(halo_coords.size()) +
+                    " (want 3 per halo)" + ", star_rng " + std::to_string(star_rng.size()) +
+                    ", sfr_rng " + std::to_string(sfr_rng.size()) + ", xray_rng " +
+                    std::to_string(xray_rng.size()) + ", halo_props_out " +
+                    std::to_string(halo_props_out.size()) + " (want 11 per halo)");
+            }
+            return test_halo_props(redshift, input_data(vcb_grid), input_data(J21_LW_grid),
+                                   input_data(z_re_grid), input_data(Gamma12_ion_grid), n_halos,
+                                   input_data(halo_masses), input_data(halo_coords),
+                                   input_data(star_rng), input_data(sfr_rng), input_data(xray_rng),
+                                   halo_props_out.data());
+        },
+        nb::arg("redshift"), array_arg("vcb_grid"), array_arg("J21_LW_grid"),
+        array_arg("z_re_grid"), array_arg("Gamma12_ion_grid"), array_arg("halo_masses"),
+        array_arg("halo_coords"), array_arg("star_rng"), array_arg("sfr_rng"),
+        array_arg("xray_rng"), array_arg("halo_props_out"));
 
-    m.def("test_filter", [](nb::ndarray<float> input_box, double R, double R_param, double R_star,
-                            int filter_flag, nb::ndarray<double> result) {
-        size_t n_elements = input_box.size();
-        if (result.size() != n_elements) {
-            throw std::runtime_error("result array must have the same size as input_box.");
-        }
-        return test_filter(input_box.data(), R, R_param, R_star, filter_flag, result.data());
-    });
+    m.def(
+        "test_filter",
+        [](carray<const float> input_box, double R, double R_param, double R_star, int filter_flag,
+           carray<double> result) {
+            size_t n_elements = input_box.size();
+            if (result.size() != n_elements) {
+                throw std::runtime_error("result array must have the same size as input_box.");
+            }
+            return test_filter(input_data(input_box), R, R_param, R_star, filter_flag,
+                               result.data());
+        },
+        array_arg("input_box"), nb::arg("R"), nb::arg("R_param"), nb::arg("R_star"),
+        nb::arg("filter_flag"), array_arg("result"));
 
     // Multiple-scattering filter helpers (used by tests/test_filtering.py)
     m.def("compute_mu_for_multiple_scattering", &compute_mu_for_multiple_scattering);

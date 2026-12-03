@@ -1,6 +1,7 @@
 """Utilities that help with wrapping various C structures."""
 
 import logging
+import re
 
 import numpy as np
 
@@ -20,14 +21,35 @@ def _nanobind_initialise_return_value(arg_string, out_shape=(1,)):
     if "py21cmfast.c_21cmfast." in arg_string:
         return getattr(lib, arg_string.split("py21cmfast.c_21cmfast.")[-1].strip())()
 
-    if "*" in arg_string or "ndarray" in arg_string:
-        base_type = arg_string.split("dtype=")[1].split("]")[0]
-        return np.zeros(out_shape, dtype=getattr(np, base_type))
+    # An array is written as, for example, "ndarray[dtype=float64, order='C', device='cpu']"
+    dtype = re.search(r"\bdtype=(\w+)", arg_string)
+    if "ndarray" in arg_string and dtype:
+        return np.zeros(out_shape, dtype=getattr(np, dtype[1]))
 
     raise ValueError(
         f"Cannot create a zero-initialised object of type {arg_string}, "
         "as it is not a pointer, array or class. Please check the function signature."
     )
+
+
+def _last_argument_type(fnc) -> str:
+    """Return the type of the last argument in the nanobind signature of a function.
+
+    The signature reads 'def name(arg0: type0, ..., argN: typeN) -> returntype', with a
+    final '/' among the arguments when they have no names; an array type contains commas
+    of its own, as in 'ndarray[dtype=float64, order='C', device='cpu']'.
+    """
+    signature = fnc.__nb_signature__[0][0]
+    arguments = signature[signature.index("(") + 1 : signature.rindex(") ->")]
+    depth, start, parts = 0, 0, []
+    for i, char in enumerate(arguments):
+        depth += {"[": 1, "]": -1}.get(char, 0)
+        if char == "," and depth == 0:
+            parts.append(arguments[start:i])
+            start = i + 1
+    parts.append(arguments[start:])
+    parts = [part.strip() for part in parts if part.strip() not in ("", "/", "*")]
+    return parts[-1].split(":", 1)[1].strip()
 
 
 def _call_c_simple(fnc, *args):
@@ -36,15 +58,8 @@ def _call_c_simple(fnc, *args):
     Assumes that the last argument is a pointer to an object that will be filled in by the C function.
     This argument is initialised here and returned.
     """
-    # Parse the function to get the type of the last argument
-    cdata = fnc.__nb_signature__[0][0]
-    # Nanobind signature is 'def fnc.__name__(arg0: type0, arg1: type1, ..., argN: typeN, /) -> returntype'
-    # We wish to extract the type of the last argument only.
-    signature_string = (
-        cdata.split("(")[-1].split(")")[0].split(",")[-2].replace("arg: ", "").strip()
-    )
     # NOTE: This uses the default return size == 1 for arrays
-    result = _nanobind_initialise_return_value(signature_string)
+    result = _nanobind_initialise_return_value(_last_argument_type(fnc))
     status = fnc(*args, result)
     _process_exitcode(status, fnc, args)
     return result

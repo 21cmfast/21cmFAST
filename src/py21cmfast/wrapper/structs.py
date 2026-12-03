@@ -85,11 +85,15 @@ class StructWrapper:
 
         try:
             setter = getattr(self.cstruct, "set_" + name)
-            setter(array._value)
         except AttributeError as e:
             raise TypeError(
                 f"Error setting {name} on {self.__class__.__name__}, no setter found"
             ) from e
+
+        # C reads the memory in C order, and the binding refuses any other layout.
+        if not array._value.flags.c_contiguous:
+            raise ValueError(f"Array {name} is not C-contiguous")
+        setter(array._value)
 
 
 class StructInstanceWrapper:
