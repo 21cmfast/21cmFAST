@@ -103,45 +103,52 @@ else
 endif
 nanobind = dependency('nanobind', static: true)
 
-# FFTW single-precision with threading support.
-# Try pkg-config first, then cc.find_library with manual search paths.
-# Conda-forge fftw ships fftw3f.pc but often omits fftw3f_threads.pc;
-# it provides fftw3f_omp instead (OpenMP threading).
+# FFTW in single precision, with threads. The C code calls fftwf_init_threads(), which
+# both of FFTW's threading libraries provide. Link the OpenMP one (fftw3f_omp), as the
+# CFFI build did, so that FFTW's threads come from OpenMP like the rest of the code, and
+# fall back to the POSIX-threads one (fftw3f_threads) only when fftw3f_omp is missing.
+# FFTW's own build, and conda-forge's, install fftw3f.pc but no .pc file for either
+# threading library, so these are mostly found by name: in FFTW_LIB when it is set, and
+# otherwise first beside the fftw3f that pkg-config found, then in the usual places.
 if env_fftw_lib != ''
   message('FFTW from FFTW_LIB=' + env_fftw_lib + (env_fftw_inc != '' ? ' and FFTW_INC=' + env_fftw_inc : ''))
-  fftw = cc.find_library('fftw3f', dirs: [env_fftw_lib], required: true)
-  fftw_threads = cc.find_library('fftw3f_threads', dirs: [env_fftw_lib], required: false)
-  if not fftw_threads.found()
-    fftw_threads = cc.find_library('fftw3f_omp', dirs: [env_fftw_lib], required: true)
-  endif
+  fftw_search_paths = [env_fftw_lib]
+  fftw = cc.find_library('fftw3f', dirs: fftw_search_paths, required: true)
 else
   fftw = dependency('fftw3f', required: false)
-  fftw_threads = dependency('fftw3f_threads', required: false)
+  fftw_search_paths = []
+  fftw3f_libdir = run_command('pkg-config', '--variable=libdir', 'fftw3f',
+                              check: false).stdout().strip()
+  if fftw3f_libdir != ''
+    fftw_search_paths += fftw3f_libdir
+  endif
+  fftw_search_paths += ['/usr/lib', '/usr/local/lib', '/opt/homebrew/lib']
+  conda_prefix = run_command('sh', '-c', 'printf %s "$CONDA_PREFIX"',
+                             check: false).stdout()
+  if conda_prefix != ''
+    fftw_search_paths += conda_prefix + '/lib'
+  endif
+  if not fftw.found()
+    fftw = cc.find_library('fftw3f', required: true, dirs: fftw_search_paths)
+  endif
 endif
-if not fftw_threads.found()
-    fftw_threads = dependency('fftw3f_omp', required: false)
-endif
-if not fftw.found() or not fftw_threads.found()
-    search_paths = ['/usr/lib', '/usr/local/lib', '/opt/homebrew/lib']
-    conda_prefix = run_command('sh', '-c', 'printf %s "$CONDA_PREFIX"',
-                               check: false).stdout()
-    if conda_prefix != ''
-        search_paths += conda_prefix + '/lib'
-    endif
-    fftw3f_libdir = run_command('pkg-config', '--variable=libdir', 'fftw3f',
-                                check: false).stdout().strip()
-    if fftw3f_libdir != ''
-        search_paths += fftw3f_libdir
-    endif
-    if not fftw.found()
-        fftw = cc.find_library('fftw3f', required: true, dirs: search_paths)
+fftw_threads = dependency('', required: false)
+foreach fftw_threads_name : ['fftw3f_omp', 'fftw3f_threads']
+  if not fftw_threads.found()
+    if env_fftw_lib == ''
+      fftw_threads = dependency(fftw_threads_name, required: false)
     endif
     if not fftw_threads.found()
-        fftw_threads = cc.find_library('fftw3f_threads', required: false, dirs: search_paths)
-        if not fftw_threads.found()
-            fftw_threads = cc.find_library('fftw3f_omp', required: true, dirs: search_paths)
-        endif
+      fftw_threads = cc.find_library(fftw_threads_name, required: false, dirs: fftw_search_paths)
     endif
+    if fftw_threads.found()
+      message('FFTW threads from ' + fftw_threads_name)
+    endif
+  endif
+endforeach
+if not fftw_threads.found()
+  error('Neither of FFTW\'s threading libraries (fftw3f_omp, fftw3f_threads) was found: '
+        + 'build FFTW with --enable-float and --enable-openmp, or give its location with FFTW_LIB.')
 endif
 
 # Base dependencies (always needed)
