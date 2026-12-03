@@ -458,16 +458,16 @@ class CosmoTables:
     def _cstruct(self) -> StructWrapper:
         """The object pointing to the memory accessed by C-code for this struct."""
         cstruct = self._struct.cstruct
-        if self.ps_norm is not None:
-            cstruct.ps_norm = self.ps_norm
-        if self.USE_SIGMA_8 is not None:
-            cstruct.USE_SIGMA_8 = bool(self.USE_SIGMA_8)
-        if self.V_CB_AVG is not None:
-            cstruct.V_CB_AVG = self.V_CB_AVG
-        if self.transfer_density is not None:
-            cstruct.set_transfer_density(self.transfer_density._cstruct)
-        if self.transfer_vcb is not None:
-            cstruct.set_transfer_vcb(self.transfer_vcb._cstruct)
+        for k in self._struct.primitive_fields:
+            val = getattr(self, k)
+            if val is not None:
+                # The binding's fields take only their own Python type, so convert values
+                # such as the NumPy booleans and floats that come back from files.
+                setattr(cstruct, k, type(getattr(cstruct, k))(val))
+        for k in self._struct.pointer_fields:
+            val = getattr(self, k)
+            if val is not None:
+                getattr(cstruct, f"set_{k}")(val._cstruct)
         return cstruct
 
     def clone(self, **kwargs):
