@@ -232,7 +232,7 @@ version should be the latest compatible version):
 
         .. code-block:: bash
 
-            conda create -n 21cmfast_env python=3.13 fftw gsl compilers pkg-config numpy scipy click pyyaml cffi astropy h5py matplotlib attrs
+            conda create -n 21cmfast_env python=3.13 fftw gsl compilers pkg-config numpy scipy click pyyaml astropy h5py matplotlib attrs
             conda activate 21cmfast_env
 
     .. tab-item:: uv (rec. for linux)

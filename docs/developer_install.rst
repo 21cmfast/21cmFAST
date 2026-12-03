@@ -39,7 +39,7 @@ when ``py21cmfast`` is imported. The compile options (see
 :ref:`installation:Installation`) take effect when the build directory is set up: to
 change them, delete the ``build`` directory and install again. Do the same after
 switching to a branch without a ``meson.build`` file, such as ``release-v4.3.x``, which
-still builds with setuptools and CFFI.
+still builds with setuptools.
 
 The ``[dev]`` "extra" here installs all development dependencies. You can instead use
 ``[tests]`` if you only want dependencies for testing, or ``[docs]`` to be able to
