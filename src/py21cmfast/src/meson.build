@@ -323,6 +323,12 @@ endif
 
 add_project_arguments('-DLOG_LEVEL=' + log_level.to_string(), language: 'c')
 
+# Every CPython build has -fno-strict-overflow (or -fwrapv) among the flags that
+# setuptools passed on to extension modules, so this code has always been compiled with
+# signed integer overflow defined to wrap. meson-python does not pass Python's flags
+# on. Keep this one, because it changes what the optimiser may assume.
+opt_args += cc.get_supported_arguments('-fno-strict-overflow')
+
 # Define the Python extension module
 py.extension_module(
   'c_21cmfast',
