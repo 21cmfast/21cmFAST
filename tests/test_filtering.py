@@ -34,7 +34,7 @@ def call_test_filter(
 ):
     output_box = np.zeros((inputs.simulation_options.HII_DIM,) * 3, dtype="f8")
 
-    lib.test_filter(
+    status = lib.test_filter(
         ffi.cast("float *", input_box.ctypes.data),
         R,
         R_param,
@@ -42,6 +42,8 @@ def call_test_filter(
         filter_flag,
         ffi.cast("double *", output_box.ctypes.data),
     )
+    # If the C filter failed before writing, the zero-filled output would pass every check below.
+    assert status == 0, f"test_filter returned error status {status}"
     return output_box
 
 
