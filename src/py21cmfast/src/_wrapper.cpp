@@ -38,6 +38,17 @@ static auto array_setter(T* Struct::* field) {
     return [field](Struct& self, carray<T> array) { self.*field = array.data(); };
 }
 
+// C takes each array as a flat run of elements, so the binding checks the number of
+// elements, whatever the shape of the array.
+template <typename Array>
+static void require_size(const Array& array, size_t size, const char* function, const char* name) {
+    if (array.size() != size) {
+        throw std::invalid_argument(std::string(function) + ": " + name + " has " +
+                                    std::to_string(array.size()) + " elements, not " +
+                                    std::to_string(size));
+    }
+}
+
 // Copy a Python string into one of ConfigSettings' fixed-size path buffers,
 // refusing strings that would not fit rather than overrunning the buffer.
 template <size_t N>
@@ -456,10 +467,8 @@ NB_MODULE(c_21cmfast, m) {
     m.def(
         "PhotonCons_Calibration",
         [](carray<const double> z_estimate, carray<const double> xH_estimate) {
-            int n_spline = z_estimate.size();
-            if (xH_estimate.size() != n_spline) {
-                throw std::runtime_error("Array sizes do not match the specified NSpline.");
-            }
+            size_t n_spline = z_estimate.size();
+            require_size(xH_estimate, n_spline, "PhotonCons_Calibration", "xH_estimate");
             return PhotonCons_Calibration(input_data(z_estimate), input_data(xH_estimate),
                                           n_spline);
         },
@@ -467,9 +476,7 @@ NB_MODULE(c_21cmfast, m) {
     m.def(
         "ComputeZstart_PhotonCons",
         [](carray<double> zstart) {
-            if (zstart.size() != 1) {
-                throw std::runtime_error("zstart array must have size 1.");
-            }
+            require_size(zstart, 1, "ComputeZstart_PhotonCons", "zstart");
             return ComputeZstart_PhotonCons(zstart.data());
         },
         array_arg("zstart"));
@@ -477,6 +484,10 @@ NB_MODULE(c_21cmfast, m) {
         "adjust_redshifts_for_photoncons",
         [](double z_step_factor, carray<float> redshift, carray<float> stored_redshift,
            carray<float> absolute_delta_z) {
+            require_size(redshift, 1, "adjust_redshifts_for_photoncons", "redshift");
+            require_size(stored_redshift, 1, "adjust_redshifts_for_photoncons", "stored_redshift");
+            require_size(absolute_delta_z, 1, "adjust_redshifts_for_photoncons",
+                         "absolute_delta_z");
             adjust_redshifts_for_photoncons(z_step_factor, redshift.data(), stored_redshift.data(),
                                             absolute_delta_z.data());
         },
@@ -489,11 +500,9 @@ NB_MODULE(c_21cmfast, m) {
            carray<double> z_cal_data, carray<double> nf_cal_data, carray<int> Ndata_calibration,
            carray<double> PhotonCons_NFdata, carray<double> PhotonCons_deltaz,
            carray<int> Ndata_PhotonCons) {
-            if (Ndata_analytic.size() != 1 || Ndata_calibration.size() != 1 ||
-                Ndata_PhotonCons.size() != 1) {
-                throw std::runtime_error(
-                    "Ndata_analytic, Ndata_calibration, and Ndata_PhotonCons must have size 1.");
-            }
+            require_size(Ndata_analytic, 1, "ObtainPhotonConsData", "Ndata_analytic");
+            require_size(Ndata_calibration, 1, "ObtainPhotonConsData", "Ndata_calibration");
+            require_size(Ndata_PhotonCons, 1, "ObtainPhotonConsData", "Ndata_PhotonCons");
             return ObtainPhotonConsData(z_at_Q_data.data(), Q_data.data(), Ndata_analytic.data(),
                                         z_cal_data.data(), nf_cal_data.data(),
                                         Ndata_calibration.data(), PhotonCons_NFdata.data(),
@@ -516,18 +525,11 @@ NB_MODULE(c_21cmfast, m) {
            carray<const double> M_TURNs_ACG, carray<const double> M_TURNs_MCG,
            carray<double> M_uv_z, carray<double> M_h_z, carray<double> log10phi) {
             size_t n_redshifts = z_LF.size();
-            if (M_TURNs_ACG.size() != n_redshifts || M_TURNs_MCG.size() != n_redshifts ||
-                M_uv_z.size() != n_redshifts * n_bins_mass ||
-                M_h_z.size() != n_redshifts * n_bins_mass ||
-                log10phi.size() != n_redshifts * n_bins_mass) {
-                throw std::runtime_error(
-                    "ComputeLF: array size mismatch for " + std::to_string(n_redshifts) +
-                    " redshifts and " + std::to_string(n_bins_mass) + " mass bins: M_TURNs_ACG " +
-                    std::to_string(M_TURNs_ACG.size()) + ", M_TURNs_MCG " +
-                    std::to_string(M_TURNs_MCG.size()) + ", M_uv_z " +
-                    std::to_string(M_uv_z.size()) + ", M_h_z " + std::to_string(M_h_z.size()) +
-                    ", log10phi " + std::to_string(log10phi.size()));
-            }
+            require_size(M_TURNs_ACG, n_redshifts, "ComputeLF", "M_TURNs_ACG");
+            require_size(M_TURNs_MCG, n_redshifts, "ComputeLF", "M_TURNs_MCG");
+            require_size(M_uv_z, n_redshifts * n_bins_mass, "ComputeLF", "M_uv_z");
+            require_size(M_h_z, n_redshifts * n_bins_mass, "ComputeLF", "M_h_z");
+            require_size(log10phi, n_redshifts * n_bins_mass, "ComputeLF", "log10phi");
             return ComputeLF(n_bins_mass, component, n_redshifts, input_data(z_LF),
                              input_data(M_TURNs_ACG), input_data(M_TURNs_MCG), M_uv_z.data(),
                              M_h_z.data(), log10phi.data());
@@ -537,12 +539,11 @@ NB_MODULE(c_21cmfast, m) {
     m.def(
         "ComputeTau",
         [](carray<const float> redshifts, carray<const float> global_xHI, float z_re_HeII) {
-            size_t n_redshifts = redshifts.shape(0);
-            if (global_xHI.shape(0) != n_redshifts) {
-                throw std::runtime_error("XHI array size" + std::to_string(global_xHI.shape(0)) +
-                                         "does not match the number of redshifts." +
-                                         std::to_string(n_redshifts));
+            size_t n_redshifts = redshifts.size();
+            if (n_redshifts == 0) {
+                throw std::invalid_argument("ComputeTau: redshifts is empty");
             }
+            require_size(global_xHI, n_redshifts, "ComputeTau", "global_xHI");
             return ComputeTau(n_redshifts, input_data(redshifts), input_data(global_xHI),
                               z_re_HeII);
         },
@@ -573,10 +574,9 @@ NB_MODULE(c_21cmfast, m) {
         "get_sigma",
         [](carray<const double> mass_values, carray<double> sigma_out,
            carray<double> dsigmasqdm_out) {
-            size_t n_masses = mass_values.shape(0);
-            if (sigma_out.shape(0) != n_masses || dsigmasqdm_out.shape(0) != n_masses) {
-                throw std::runtime_error("Array sizes do not match the number of masses.");
-            }
+            size_t n_masses = mass_values.size();
+            require_size(sigma_out, n_masses, "get_sigma", "sigma_out");
+            require_size(dsigmasqdm_out, n_masses, "get_sigma", "dsigmasqdm_out");
             get_sigma(n_masses, input_data(mass_values), sigma_out.data(), dsigmasqdm_out.data());
         },
         array_arg("mass_values"), array_arg("sigma_out"), array_arg("dsigmasqdm_out"));
@@ -585,10 +585,9 @@ NB_MODULE(c_21cmfast, m) {
         "get_condition_integrals",
         [](double redshift, double z_prev, carray<const double> cond_values,
            carray<double> out_n_exp, carray<double> out_m_exp) {
-            size_t n_conditions = cond_values.shape(0);
-            if (out_n_exp.shape(0) != n_conditions || out_m_exp.shape(0) != n_conditions) {
-                throw std::runtime_error("Array sizes do not match the number of conditions.");
-            }
+            size_t n_conditions = cond_values.size();
+            require_size(out_n_exp, n_conditions, "get_condition_integrals", "out_n_exp");
+            require_size(out_m_exp, n_conditions, "get_condition_integrals", "out_m_exp");
             get_condition_integrals(redshift, z_prev, n_conditions, input_data(cond_values),
                                     out_n_exp.data(), out_m_exp.data());
         },
@@ -599,12 +598,10 @@ NB_MODULE(c_21cmfast, m) {
         "get_halo_chmf_interval",
         [](double redshift, double z_prev, carray<const double> cond_values,
            carray<const double> lnM_lo, carray<const double> lnM_hi, carray<double> out_n) {
-            size_t n_conditions = cond_values.shape(0);
-            size_t n_masslim = lnM_lo.shape(0);
-            if (lnM_hi.shape(0) != n_masslim || out_n.shape(0) != n_conditions ||
-                out_n.shape(1) != n_masslim) {
-                throw std::runtime_error("Array sizes do not match the specified dimensions.");
-            }
+            size_t n_conditions = cond_values.size();
+            size_t n_masslim = lnM_lo.size();
+            require_size(lnM_hi, n_masslim, "get_halo_chmf_interval", "lnM_hi");
+            require_size(out_n, n_conditions * n_masslim, "get_halo_chmf_interval", "out_n");
             get_halo_chmf_interval(redshift, z_prev, n_conditions, input_data(cond_values),
                                    n_masslim, input_data(lnM_lo), input_data(lnM_hi), out_n.data());
         },
@@ -615,11 +612,10 @@ NB_MODULE(c_21cmfast, m) {
         "get_halomass_at_probability",
         [](double redshift, double z_prev, carray<const double> cond_values,
            carray<const double> probabilities, carray<double> out_mass) {
-            size_t n_conditions = cond_values.shape(0) * cond_values.shape(1);
-            if (probabilities.shape(0) * probabilities.shape(1) != n_conditions ||
-                out_mass.shape(0) * out_mass.shape(1) != n_conditions) {
-                throw std::runtime_error("Array sizes do not match the number of conditions.");
-            }
+            size_t n_conditions = cond_values.size();
+            require_size(probabilities, n_conditions, "get_halomass_at_probability",
+                         "probabilities");
+            require_size(out_mass, n_conditions, "get_halomass_at_probability", "out_mass");
             get_halomass_at_probability(redshift, z_prev, n_conditions, input_data(cond_values),
                                         input_data(probabilities), out_mass.data());
         },
@@ -632,11 +628,11 @@ NB_MODULE(c_21cmfast, m) {
            carray<const double> log10_turnovers_mcg, carray<double> out_sfrd_acg,
            carray<double> out_sfrd_mcg) {
             size_t n_redshift = redshifts.size();
-            if (log10_turnovers_acg.size() != n_redshift ||
-                log10_turnovers_mcg.size() != n_redshift || out_sfrd_acg.size() != n_redshift ||
-                out_sfrd_mcg.size() != n_redshift) {
-                throw std::runtime_error("Array sizes do not match the number of redshifts.");
-            }
+            const char* fn = "get_unconditional_sfrd";
+            require_size(log10_turnovers_acg, n_redshift, fn, "log10_turnovers_acg");
+            require_size(log10_turnovers_mcg, n_redshift, fn, "log10_turnovers_mcg");
+            require_size(out_sfrd_acg, n_redshift, fn, "out_sfrd_acg");
+            require_size(out_sfrd_mcg, n_redshift, fn, "out_sfrd_mcg");
             get_unconditional_sfrd(n_redshift, input_data(redshifts),
                                    input_data(log10_turnovers_acg), input_data(log10_turnovers_mcg),
                                    out_sfrd_acg.data(), out_sfrd_mcg.data());
@@ -650,11 +646,11 @@ NB_MODULE(c_21cmfast, m) {
            carray<const double> log10_turnovers_mcg, carray<double> out_nion_acg,
            carray<double> out_nion_mcg) {
             size_t n_redshift = redshifts.size();
-            if (log10_turnovers_acg.size() != n_redshift ||
-                log10_turnovers_mcg.size() != n_redshift || out_nion_acg.size() != n_redshift ||
-                out_nion_mcg.size() != n_redshift) {
-                throw std::runtime_error("Array sizes do not match the number of redshifts.");
-            }
+            const char* fn = "get_unconditional_nion";
+            require_size(log10_turnovers_acg, n_redshift, fn, "log10_turnovers_acg");
+            require_size(log10_turnovers_mcg, n_redshift, fn, "log10_turnovers_mcg");
+            require_size(out_nion_acg, n_redshift, fn, "out_nion_acg");
+            require_size(out_nion_mcg, n_redshift, fn, "out_nion_mcg");
             get_unconditional_nion(n_redshift, input_data(redshifts),
                                    input_data(log10_turnovers_acg), input_data(log10_turnovers_mcg),
                                    out_nion_acg.data(), out_nion_mcg.data());
@@ -667,9 +663,8 @@ NB_MODULE(c_21cmfast, m) {
         [](double redshift, double R, carray<const double> densities, carray<double> out_fcoll,
            carray<double> out_dfcoll) {
             size_t n_densities = densities.size();
-            if (out_fcoll.size() != n_densities || out_dfcoll.size() != n_densities) {
-                throw std::runtime_error("Array sizes do not match the number of densities.");
-            }
+            require_size(out_fcoll, n_densities, "get_conditional_fcoll_eps", "out_fcoll");
+            require_size(out_dfcoll, n_densities, "get_conditional_fcoll_eps", "out_dfcoll");
             get_conditional_fcoll_eps(redshift, R, n_densities, input_data(densities),
                                       out_fcoll.data(), out_dfcoll.data());
         },
@@ -681,9 +676,8 @@ NB_MODULE(c_21cmfast, m) {
         [](double redshift, double R, carray<const double> densities, double log10_mturn_acg,
            double log10_mturn_mcg, carray<double> out_sfrd_acg, carray<double> out_sfrd_mcg) {
             size_t n_densities = densities.size();
-            if (out_sfrd_acg.size() != n_densities || out_sfrd_mcg.size() != n_densities) {
-                throw std::runtime_error("Array sizes do not match the number of densities.");
-            }
+            require_size(out_sfrd_acg, n_densities, "get_conditional_sfrd", "out_sfrd_acg");
+            require_size(out_sfrd_mcg, n_densities, "get_conditional_sfrd", "out_sfrd_mcg");
             get_conditional_sfrd(redshift, R, n_densities, input_data(densities), log10_mturn_acg,
                                  log10_mturn_mcg, out_sfrd_acg.data(), out_sfrd_mcg.data());
         },
@@ -695,9 +689,8 @@ NB_MODULE(c_21cmfast, m) {
         [](double redshift, double R, carray<const double> densities, double log10_mturn_acg,
            double log10_mturn_mcg, carray<double> out_nion_acg, carray<double> out_nion_mcg) {
             size_t n_densities = densities.size();
-            if (out_nion_acg.size() != n_densities || out_nion_mcg.size() != n_densities) {
-                throw std::runtime_error("Array sizes do not match the number of densities.");
-            }
+            require_size(out_nion_acg, n_densities, "get_conditional_nion", "out_nion_acg");
+            require_size(out_nion_mcg, n_densities, "get_conditional_nion", "out_nion_mcg");
             get_conditional_nion(redshift, R, n_densities, input_data(densities), log10_mturn_acg,
                                  log10_mturn_mcg, out_nion_acg.data(), out_nion_mcg.data());
         },
@@ -709,9 +702,7 @@ NB_MODULE(c_21cmfast, m) {
         [](double redshift, double R, carray<const double> densities, double log10_mturn_acg,
            double log10_mturn_mcg, carray<double> out_xray) {
             size_t n_densities = densities.size();
-            if (out_xray.size() != n_densities) {
-                throw std::runtime_error("Array sizes do not match the number of densities.");
-            }
+            require_size(out_xray, n_densities, "get_conditional_xray_emissivity", "out_xray");
             get_conditional_xray_emissivity(redshift, R, n_densities, input_data(densities),
                                             log10_mturn_acg, log10_mturn_mcg, out_xray.data());
         },
@@ -723,6 +714,7 @@ NB_MODULE(c_21cmfast, m) {
     m.def(
         "FunctionThatCatches",
         [](bool sub_func, bool pass, carray<double> answer) {
+            require_size(answer, 1, "FunctionThatCatches", "answer");
             return FunctionThatCatches(sub_func, pass, answer.data());
         },
         nb::arg("sub_func"), nb::arg("pass"), array_arg("answer"));
@@ -735,14 +727,15 @@ NB_MODULE(c_21cmfast, m) {
            carray<const float> cond_crd, double z_out, double z_in, carray<int> out_n_tot,
            carray<int> out_n_cell, carray<double> out_n_exp, carray<double> out_m_cell,
            carray<double> out_m_exp, carray<float> out_halo_masses, carray<float> out_halo_coords) {
-            size_t n_condition = conditions.shape(0);
-            if (cond_crd.shape(0) != n_condition || cond_crd.shape(1) != 3) {
-                throw std::runtime_error("cond_crd must have shape (n_condition, 3).");
-            }
-            if (out_n_cell.shape(0) != n_condition || out_n_exp.shape(0) != n_condition ||
-                out_m_cell.shape(0) != n_condition || out_m_exp.shape(0) != n_condition) {
-                throw std::runtime_error("Output arrays must match the number of conditions.");
-            }
+            size_t n_condition = conditions.size();
+            const char* fn = "single_test_sample";
+            require_size(cond_crd, 3 * n_condition, fn, "cond_crd");
+            require_size(out_n_tot, 1, fn, "out_n_tot");
+            require_size(out_n_cell, n_condition, fn, "out_n_cell");
+            require_size(out_n_exp, n_condition, fn, "out_n_exp");
+            require_size(out_m_cell, n_condition, fn, "out_m_cell");
+            require_size(out_m_exp, n_condition, fn, "out_m_exp");
+            require_size(out_halo_coords, 3 * out_halo_masses.size(), fn, "out_halo_coords");
             return single_test_sample(
                 seed, n_condition, input_data(conditions), input_data(cond_crd), z_out, z_in,
                 out_n_tot.data(), out_n_cell.data(), out_n_exp.data(), out_m_cell.data(),
@@ -763,17 +756,12 @@ NB_MODULE(c_21cmfast, m) {
            carray<float> halo_props_out) {
             const size_t n_props = 11;
             size_t n_halos = halo_masses.size();
-            if (halo_coords.size() != 3 * n_halos || star_rng.size() != n_halos ||
-                sfr_rng.size() != n_halos || xray_rng.size() != n_halos ||
-                halo_props_out.size() != n_props * n_halos) {
-                throw std::runtime_error(
-                    "test_halo_props: array sizes do not match " + std::to_string(n_halos) +
-                    " halos: halo_coords " + std::to_string(halo_coords.size()) +
-                    " (want 3 per halo)" + ", star_rng " + std::to_string(star_rng.size()) +
-                    ", sfr_rng " + std::to_string(sfr_rng.size()) + ", xray_rng " +
-                    std::to_string(xray_rng.size()) + ", halo_props_out " +
-                    std::to_string(halo_props_out.size()) + " (want 11 per halo)");
-            }
+            const char* fn = "test_halo_props";
+            require_size(halo_coords, 3 * n_halos, fn, "halo_coords");
+            require_size(star_rng, n_halos, fn, "star_rng");
+            require_size(sfr_rng, n_halos, fn, "sfr_rng");
+            require_size(xray_rng, n_halos, fn, "xray_rng");
+            require_size(halo_props_out, n_props * n_halos, fn, "halo_props_out");
             return test_halo_props(redshift, input_data(vcb_grid), input_data(J21_LW_grid),
                                    input_data(z_re_grid), input_data(Gamma12_ion_grid), n_halos,
                                    input_data(halo_masses), input_data(halo_coords),
@@ -789,10 +777,7 @@ NB_MODULE(c_21cmfast, m) {
         "test_filter",
         [](carray<const float> input_box, double R, double R_param, double R_star, int filter_flag,
            carray<double> result) {
-            size_t n_elements = input_box.size();
-            if (result.size() != n_elements) {
-                throw std::runtime_error("result array must have the same size as input_box.");
-            }
+            require_size(result, input_box.size(), "test_filter", "result");
             return test_filter(input_data(input_box), R, R_param, R_star, filter_flag,
                                result.data());
         },

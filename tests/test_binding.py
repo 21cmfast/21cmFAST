@@ -140,3 +140,20 @@ class TestArrays:
             p21c.compute_initial_conditions(
                 inputs=tiny_inputs, initial_density=field.T, write=False
             )
+
+
+@pytest.mark.parametrize(
+    "probabilities",
+    [np.zeros(4), np.zeros((2, 3)), np.zeros(())],
+    ids=["longer", "2-D", "0-D"],
+)
+def test_array_sizes_are_checked(probabilities):
+    """Arrays whose numbers of elements do not match raise ValueError before C runs.
+
+    The C functions read flat arrays, so only the number of elements matters; the
+    binding used to read dimensions that an array might not have.
+    """
+    with pytest.raises(ValueError, match="probabilities has"):
+        lib.get_halomass_at_probability(
+            10.0, -1.0, np.zeros(3), probabilities, np.zeros(3)
+        )
