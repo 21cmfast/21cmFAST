@@ -82,6 +82,13 @@ class Config(dict):
         """Set the value in the backend."""
         if isinstance(value, Path):
             value = str(value)
+        elif isinstance(getattr(self._c_config_settings, key), bool) and value in (
+            0,
+            1,
+        ):
+            # The binding's bool fields refuse 0, 1 and NumPy booleans, which CFFI took
+            # (a configuration file can hold 0 or 1 for a flag).
+            value = bool(value)
         setattr(self._c_config_settings, key, value)
 
     @contextlib.contextmanager

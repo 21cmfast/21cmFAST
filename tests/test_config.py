@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 
@@ -121,3 +122,10 @@ def test_too_long_path_raises(key):
         p21.config[key] = "/" + "a" * 4095
     assert p21.config[key] == before
     assert getattr(lib.get_config_settings(), f"get_{key}")() == str(before)
+
+
+@pytest.mark.parametrize("value", [1, 0, np.True_, np.False_])
+def test_flag_takes_integers_and_numpy_booleans(value):
+    """A flag can be set from 0, 1 or a NumPy boolean, as under CFFI."""
+    with p21.config.use(EXTRA_EMISSIVITY_FIELDS=value):
+        assert lib.get_config_settings().EXTRA_EMISSIVITY_FIELDS is bool(value)
