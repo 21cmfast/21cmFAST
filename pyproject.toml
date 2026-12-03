@@ -130,12 +130,6 @@ dist = ["--include-subprojects"]
 parentdir_prefix_version = "21cmFAST-"
 fallback_version = "0.0.0"
 
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-markers = [
-    "slow: mark test as slow running (deselect with '-m \"not slow\"')",
-]
-
 [tool.ruff]
 line-length = 88
 target-version = "py312"
