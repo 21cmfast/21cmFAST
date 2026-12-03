@@ -411,10 +411,10 @@ def compute_luminosity_function(
 
     if component in ("both", "acg"):
         # Run the C code
-        # nanobind: (component, nbins, ...); the redshift count is the array's length
+        # The binding takes the number of redshifts from the length of the array
         errcode = lib.ComputeLF(
-            1,
             nbins,
+            1,
             redshifts,
             mturns_acg,
             mturns_mcg,
@@ -427,17 +427,18 @@ def compute_luminosity_function(
             errcode,
             lib.ComputeLF,
             (
-                1,
                 nbins,
+                1,
+                len(redshifts),
             ),
         )
 
     if component in ("both", "mcg"):
         # Run the C code
-        # nanobind: (component, nbins, ...); the redshift count is the array's length
+        # The binding takes the number of redshifts from the length of the array
         errcode = lib.ComputeLF(
-            2,
             nbins,
+            2,
             redshifts,
             mturns_acg,
             mturns_mcg,
@@ -450,8 +451,9 @@ def compute_luminosity_function(
             errcode,
             lib.ComputeLF,
             (
-                2,
                 nbins,
+                2,
+                len(redshifts),
             ),
         )
 

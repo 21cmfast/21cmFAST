@@ -526,7 +526,7 @@ NB_MODULE(c_21cmfast, m) {
     // returns the C status code; the number of redshifts is taken from z_LF.
     m.def(
         "ComputeLF",
-        [](int component, size_t n_bins_mass, carray<const double> z_LF,
+        [](size_t n_bins_mass, int component, carray<const double> z_LF,
            carray<const double> M_TURNs_ACG, carray<const double> M_TURNs_MCG,
            carray<double> M_uv_z, carray<double> M_h_z, carray<double> log10phi) {
             size_t n_redshifts = z_LF.size();
@@ -539,7 +539,7 @@ NB_MODULE(c_21cmfast, m) {
                              input_data(M_TURNs_ACG), input_data(M_TURNs_MCG), M_uv_z.data(),
                              M_h_z.data(), log10phi.data());
         },
-        nb::arg("component"), nb::arg("n_bins_mass"), array_arg("z_LF"), array_arg("M_TURNs_ACG"),
+        nb::arg("nbins"), nb::arg("component"), array_arg("z_LF"), array_arg("M_TURNs_ACG"),
         array_arg("M_TURNs_MCG"), array_arg("M_uv_z"), array_arg("M_h_z"), array_arg("log10phi"),
         release_gil);
     m.def(
