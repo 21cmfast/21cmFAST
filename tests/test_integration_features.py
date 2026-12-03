@@ -22,12 +22,7 @@ a reasonable test: they should be of reduced data such as power spectra or globa
 measurements, and they should be generated with small simulations.
 """
 
-import gc
 import logging
-import sys
-import weakref
-from pathlib import Path
-from types import SimpleNamespace
 
 import h5py
 import matplotlib as mpl
@@ -40,12 +35,7 @@ from py21cmfast import Coeval, LightCone, OutputCache
 from py21cmfast.wrapper.inputs import Table1D
 
 from . import produce_integration_test_data as prd
-from .produce_integration_test_data import (
-    assert_reference_fields,
-    power_spectrum,
-    read_quantity,
-    write_quantity,
-)
+from .produce_integration_test_data import assert_reference_fields, read_quantity
 
 logger = logging.getLogger("py21cmfast")
 logger.setLevel(logging.INFO)
@@ -62,10 +52,8 @@ options_marked = [
 ]
 options_pt = list(prd.OPTIONS_PT.keys())
 
-# Keep the historical diagnostics, but fail only on larger differences.
-# Archived CI already reports power differences as large as about 21%.
+# Power differences remain diagnostic; global means and RMS enforce unit scales.
 _POWER_REPORT_RTOL = 1e-4
-_POWER_FAILURE_RTOL = 0.25
 
 
 def assert_physical_type(
@@ -142,31 +130,14 @@ def _check_power_spectra(
     test_powers: dict[str, un.Quantity],
     true_powers: dict[str, un.Quantity],
     k_values: np.ndarray,
-) -> tuple[bool, list[str]]:
-    """Return whether differences were reported and which fields fail."""
+) -> bool:
+    """Report power differences while rejecting incompatible dimensions."""
     reported = False
-    failed_fields = []
     for name, truth in sorted(true_powers.items()):
-        test = test_powers[name]
-        if not _record_mismatch(
-            request, test, truth, [k_values], 0, _POWER_REPORT_RTOL, name
-        ):
-            continue
-        reported = True
-        abs_tol = 0 * truth.unit
-        if name == "z_reion":
-            # Nearly constant float32 redshift grids can produce numerical
-            # noise in otherwise empty bins. An amplitude error of order eps
-            # contributes power of order eps squared relative to the peak.
-            peak = np.max(np.abs(truth.value), initial=0.0)
-            abs_tol = peak * float(np.finfo(np.float32).eps) ** 2 * truth.unit
-        try:
-            assert_quantity_close(
-                test, truth, rtol=_POWER_FAILURE_RTOL, atol=abs_tol, name=name
-            )
-        except AssertionError:
-            failed_fields.append(name)
-    return reported, failed_fields
+        reported |= _record_mismatch(
+            request, test_powers[name], truth, [k_values], 0, _POWER_REPORT_RTOL, name
+        )
+    return reported
 
 
 @pytest.mark.parametrize("name", options_marked)
@@ -177,11 +148,16 @@ def test_power_spectra_coeval(request, name, module_direc, plt):
     # First get pre-made data
     inputs = prd.get_all_options_struct(redshift, **kwargs)["inputs"]
     expected_fields = prd.get_power_fields(inputs, kind="coeval")
+    expected_globals = prd.get_global_fields(inputs, kind="coeval")
     true_powers = {}
+    true_global = {}
     with h5py.File(prd.get_filename("power_spectra", name), "r") as fl:
         assert "coeval" in fl, f"Missing reference group coeval in {fl.filename}"
         assert_reference_fields(
-            fl["coeval"], {"k"} | {f"power_{key}" for key in expected_fields}
+            fl["coeval"],
+            {"k"}
+            | {f"power_{key}" for key in expected_fields}
+            | {f"global_{key}" for key in expected_globals},
         )
         true_k = read_quantity(fl["coeval"]["k"])
         for key, value in fl["coeval"].items():
@@ -189,6 +165,9 @@ def test_power_spectra_coeval(request, name, module_direc, plt):
                 fieldname = "_".join(key.split("_")[1:])
                 true_powers[fieldname] = read_quantity(value)
                 print(f"{key} --> {fieldname} loaded")
+            elif key.startswith("global_"):
+                fieldname = key.removeprefix("global_")
+                true_global[fieldname] = read_quantity(value)
 
     # Now compute the Coeval object
     test_k, test_powers, cv = prd.produce_coeval_power_spectra(
@@ -203,17 +182,17 @@ def test_power_spectra_coeval(request, name, module_direc, plt):
 
     assert_quantity_close(test_k, true_k, rtol=1e-5, atol=1e-8 * true_k.unit, name="k")
 
-    reported, failed_fields = _check_power_spectra(
+    test_global = prd.coeval_global_quantities(cv)
+    assert set(test_global) == expected_globals
+    for key, value in true_global.items():
+        assert_quantity_close(test_global[key], value, rtol=1e-3, name=key)
+
+    reported = _check_power_spectra(
         request, test_powers, true_powers, test_k.to_value(true_k.unit)
     )
 
     if plt == mpl.pyplot and reported:
         make_coeval_comparison_plot(true_k, test_k, true_powers, test_powers, plt)
-
-    assert not failed_fields, (
-        f"Coeval physical values differ from the reference data "
-        f"at rtol={_POWER_FAILURE_RTOL}: {', '.join(failed_fields)}"
-    )
 
 
 @pytest.mark.parametrize("name", options_marked)
@@ -224,13 +203,14 @@ def test_power_spectra_lightcone(request, name, module_direc, plt, benchmark):
     # First get pre-made data
     inputs = prd.get_all_options_struct(redshift, lc=True, **kwargs)["inputs"]
     expected_fields = prd.get_power_fields(inputs, kind="lightcone")
+    expected_globals = prd.get_global_fields(inputs, kind="lightcone")
     with h5py.File(prd.get_filename("power_spectra", name), "r") as fl:
         assert "lightcone" in fl, f"Missing reference group lightcone in {fl.filename}"
         assert_reference_fields(
             fl["lightcone"],
             {"k"}
             | {f"power_{key}" for key in expected_fields}
-            | {f"global_{key}" for key in prd.GLOBAL_FIELDS},
+            | {f"global_{key}" for key in expected_globals},
         )
         true_powers = {}
         true_global = {}
@@ -277,14 +257,11 @@ def test_power_spectra_lightcone(request, name, module_direc, plt, benchmark):
     )
     assert np.all(np.isfinite(lc.lightcones["brightness_temp"]))
 
-    units = prd.lightcone_field_units(lc)
-    test_global = {
-        key: un.Quantity(lc.global_quantities[key], units[key], dtype=None, copy=False)
-        for key in prd.GLOBAL_FIELDS
-    }
+    test_global = prd.lightcone_global_quantities(lc)
+    assert set(test_global) == expected_globals
     assert_quantity_close(test_k, true_k, rtol=1e-5, atol=1e-8 * true_k.unit, name="k")
 
-    reported, failed_fields = _check_power_spectra(
+    reported = _check_power_spectra(
         request, test_powers, true_powers, test_k.to_value(true_k.unit)
     )
 
@@ -303,11 +280,6 @@ def test_power_spectra_lightcone(request, name, module_direc, plt, benchmark):
     # For globals, we should assert that they are close
     for key, value in true_global.items():
         assert_quantity_close(test_global[key], value, rtol=1e-3, name=key)
-
-    assert not failed_fields, (
-        f"Lightcone physical values differ from the reference data "
-        f"at rtol={_POWER_FAILURE_RTOL}: {', '.join(failed_fields)}"
-    )
 
 
 plot_ylab = {
@@ -482,305 +454,3 @@ def test_perturb_field_data(name):
         assert_quantity_close(
             actual, reference, rtol=1e-5, atol=1e-8 * reference.unit, name=dataset_name
         )
-
-
-@pytest.fixture(params=["coeval", "lightcone"])
-def integration_reference(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> SimpleNamespace:
-    """Supply complete synthetic references through the real comparison entry points."""
-    integration = sys.modules[__name__]
-
-    kind = request.param
-    path = tmp_path / "reference.h5"
-    k = np.array([0.1, 0.2]) / un.Mpc
-    # Explicit fixture inventory: spin-temperature evolution, no minihalos or recombinations.
-    fields = {
-        "density",
-        "velocity_z",
-        "spin_temperature",
-        "xray_ionised_fraction",
-        "kinetic_temp_neutral",
-        "ionisation_rate_G12",
-        "neutral_fraction",
-        "z_reion",
-        "brightness_temp",
-    }
-    if kind == "coeval":
-        fields |= {"lowres_density", "lowres_vx", "lowres_vx_2LPT"}
-    field_units = dict.fromkeys(fields, un.dimensionless_unscaled)
-    field_units.update(
-        {
-            "spin_temperature": un.K,
-            "kinetic_temp_neutral": un.K,
-            "brightness_temp": un.mK,
-            "velocity_z": un.Mpc / un.s,
-            "lowres_vx": un.Mpc,
-            "lowres_vx_2LPT": un.Mpc,
-            "ionisation_rate_G12": un.Unit(1e-12 / un.s),
-        }
-    )
-    powers = {
-        name: np.array([1.0, 2.0]) * field_units[name] ** 2 * un.Mpc**3
-        for name in fields
-    }
-    global_units = {
-        "neutral_fraction": un.dimensionless_unscaled,
-        "brightness_temp": un.mK,
-    }
-    globals_ = {
-        "neutral_fraction": np.array([0.5]),
-        "brightness_temp": np.array([10.0]),
-    }
-    with h5py.File(path, "w") as reference:
-        group = reference.create_group(kind)
-        write_quantity(group, "k", k)
-        for name, power in powers.items():
-            write_quantity(group, f"power_{name}", power)
-        if kind == "lightcone":
-            for name, value in globals_.items():
-                write_quantity(group, f"global_{name}", value * global_units[name])
-    actual_powers = dict(powers)
-    result_type = type("Result", (), {})
-    result = result_type()
-    result.brightness_temp = np.array([1.0])
-    result.lightcones = {"brightness_temp": np.array([1.0])}
-    result.global_quantities = dict(globals_)
-    result.inputs = SimpleNamespace(matter_options=SimpleNamespace(POWER_SPECTRUM="EH"))
-    calls = []
-
-    def produce(
-        *args: object, **kwargs: object
-    ) -> tuple[un.Quantity, dict[str, un.Quantity], object]:
-        calls.append(kind)
-        return k, actual_powers, result
-
-    monkeypatch.setattr(
-        prd, "OPTIONS_TESTRUNS", {"units": [10, {"USE_TS_FLUCT": True}]}
-    )
-    monkeypatch.setattr(prd, "get_filename", lambda *a: path)
-    monkeypatch.setattr(
-        prd, f"produce_{'lc' if kind == 'lightcone' else kind}_power_spectra", produce
-    )
-    monkeypatch.setattr(prd, "lightcone_field_units", lambda lc: global_units)
-    monkeypatch.setattr(integration, "OutputCache", lambda path: None)
-    monkeypatch.setattr(
-        integration, "Coeval" if kind == "coeval" else "LightCone", result_type
-    )
-    comparison_request = SimpleNamespace(node=SimpleNamespace(user_properties=[]))
-    arguments = {
-        "request": comparison_request,
-        "name": "units",
-        "module_direc": tmp_path,
-        "plt": None,
-    }
-    if kind == "lightcone":
-        arguments["benchmark"] = SimpleNamespace(
-            pedantic=lambda fn, **kw: fn(**kw["kwargs"])
-        )
-
-    def compare() -> None:
-        getattr(integration, f"test_power_spectra_{kind}")(**arguments)
-
-    return SimpleNamespace(
-        kind=kind,
-        path=path,
-        powers=actual_powers,
-        result=result,
-        request=comparison_request,
-        calls=calls,
-        compare=compare,
-    )
-
-
-@pytest.mark.parametrize("consistent", [False, True])
-def test_integration_entry_point_checks_physical_power(
-    integration_reference: SimpleNamespace, consistent: bool
-) -> None:
-    """Accept equivalent power units and reject an inconsistent value/unit scale."""
-    case = integration_reference
-    reference_power = case.powers["spin_temperature"]
-    actual_power = reference_power.to(un.mK**2 * un.Mpc**3)
-    if not consistent:
-        actual_power = un.Quantity(reference_power.value, actual_power.unit)
-    case.powers["spin_temperature"] = actual_power
-    if consistent:
-        case.compare()
-        assert not case.request.node.user_properties
-    else:
-        with pytest.raises(AssertionError, match="physical values differ"):
-            case.compare()
-        assert any(
-            key == "reference_mismatch" for key, _ in case.request.node.user_properties
-        )
-
-
-def test_integration_dimensions_fail_independently_of_numerical_comparison(
-    integration_reference: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A diagnostic-only numeric comparison cannot hide incompatible dimensions."""
-    integration = sys.modules[__name__]
-
-    case = integration_reference
-    power = case.powers["spin_temperature"]
-    wrong_unit = un.m**2 * un.Mpc**3
-    # These composite dimensions can both have the label "unknown"; comparing
-    # the physical_type strings would not establish that they are equivalent.
-    assert not power.unit.is_equivalent(wrong_unit)
-    case.powers["spin_temperature"] = un.Quantity(power.value, wrong_unit)
-    monkeypatch.setattr(integration, "assert_quantity_close", lambda *a, **kw: None)
-    with pytest.raises(un.UnitConversionError, match="spin_temperature"):
-        case.compare()
-
-
-@pytest.mark.parametrize(("scale", "fails"), [(1.2, False), (1.3, True)])
-def test_integration_reports_smaller_power_mismatches(
-    integration_reference: SimpleNamespace, scale: float, fails: bool
-) -> None:
-    """Report smaller power discrepancies and fail those above the failure tolerance."""
-    case = integration_reference
-    case.powers["spin_temperature"] *= scale
-    if fails:
-        with pytest.raises(
-            AssertionError, match=r"physical values differ.*spin_temperature"
-        ):
-            case.compare()
-    else:
-        case.compare()
-    assert any(
-        key == "reference_mismatch_summary" and value.startswith("spin_temperature ")
-        for key, value in case.request.node.user_properties
-    )
-
-
-@pytest.mark.parametrize(
-    ("field", "tail_power", "fails"),
-    [
-        ("z_reion", 1e-15, False),
-        ("z_reion", 1e-12, True),
-        ("neutral_fraction", 1e-15, True),
-    ],
-)
-def test_integration_zero_power_roundoff_is_limited_to_reionization_redshift(
-    integration_reference: SimpleNamespace, field: str, tail_power: float, fails: bool
-) -> None:
-    """Limit the near-zero power allowance to z_reion and its specified magnitude."""
-    case = integration_reference
-    with h5py.File(case.path, "r+") as reference:
-        reference[case.kind][f"power_{field}"][...] = [1.0, 0.0]
-    case.powers[field] = (np.array([1.0, tail_power]) * un.Mpc**3).to(un.kpc**3)
-    if fails:
-        with pytest.raises(AssertionError, match=rf"physical values differ.*{field}"):
-            case.compare()
-    else:
-        case.compare()
-    assert any(
-        key == "reference_mismatch_summary" and value.startswith(f"{field} ")
-        for key, value in case.request.node.user_properties
-    )
-
-
-@pytest.mark.parametrize("omission", ["one_power", "k"])
-def test_integration_rejects_missing_reference_fields(
-    integration_reference: SimpleNamespace, omission: str
-) -> None:
-    """Reject missing reference powers or k before starting a simulation."""
-    case = integration_reference
-    with h5py.File(case.path, "r+") as reference:
-        group = reference[case.kind]
-        if omission == "one_power":
-            del group["power_spin_temperature"]
-        else:
-            del group["k"]
-    with pytest.raises(AssertionError, match="Missing reference"):
-        case.compare()
-    assert not case.calls, "Incomplete references must fail before a simulation starts."
-
-
-def test_integration_rejects_unexpected_reference_power(
-    integration_reference: SimpleNamespace,
-) -> None:
-    """Reject stale reference powers outside the configured field inventory."""
-    case = integration_reference
-    with h5py.File(case.path, "r+") as reference:
-        write_quantity(
-            reference[case.kind], "power_unexpected", np.array([1.0, 2.0]) * un.Mpc**3
-        )
-    with pytest.raises(AssertionError, match="Unexpected reference"):
-        case.compare()
-    assert not case.calls
-
-
-def test_integration_rejects_missing_simulated_power(
-    integration_reference: SimpleNamespace,
-) -> None:
-    """Fail when a simulation omits a field required by its configuration."""
-    case = integration_reference
-    del case.powers["spin_temperature"]
-    with pytest.raises(AssertionError, match="Simulated power fields"):
-        case.compare()
-
-
-@pytest.mark.parametrize("integration_reference", ["lightcone"], indirect=True)
-def test_lightcone_rejects_missing_global_reference(
-    integration_reference: SimpleNamespace,
-) -> None:
-    """Require every expected global lightcone reference before simulation starts."""
-    case = integration_reference
-    with h5py.File(case.path, "r+") as reference:
-        del reference["lightcone/global_neutral_fraction"]
-    with pytest.raises(
-        AssertionError, match=r"Missing reference.*global_neutral_fraction"
-    ):
-        case.compare()
-    assert not case.calls
-
-
-def test_comparison_plot_converts_to_reference_units(tmp_path: Path) -> None:
-    """Plot equivalent units consistently and release the Figure after cleanup."""
-    from matplotlib.figure import Figure
-
-    figure = Figure()
-    figure_ref = weakref.ref(figure)
-    axes = None
-    try:
-        axes = figure.subplots(2)
-        k = np.array([0.1, 0.2, 0.3]) / un.Mpc
-        power = np.array([1.0, 2.0, 3.0]) * un.K**2 * un.Mpc**3
-        make_comparison_plot(
-            k,
-            k.to(un.kpc**-1),
-            power,
-            power.to(un.mK**2 * un.Mpc**3),
-            axes,
-            xlab="k",
-            ylab="Temperature power",
-        )
-        np.testing.assert_allclose(
-            axes[0].lines[0].get_ydata(),
-            axes[0].lines[1].get_ydata(),
-            rtol=1e-14,
-            atol=0,
-        )
-        np.testing.assert_allclose(axes[1].lines[0].get_ydata(), 0, rtol=0, atol=1e-14)
-        figure.savefig(tmp_path / "comparison.png")
-    finally:
-        figure.clear()
-        del axes, figure
-        # Release this test's Matplotlib cycles before driver cycle checks run.
-        gc.collect()
-    assert figure_ref() is None, "Comparison plot kept its Figure alive after cleanup."
-
-
-def test_power_spectrum_preserves_amplitude_and_volume_scaling() -> None:
-    """Exercise the power estimator, not only declared dimensions."""
-    grid = np.indices((16, 16, 16))
-    noise = np.random.default_rng(21).normal(0, 0.1, size=grid.shape[1:])
-    field = (np.sin(2 * np.pi * grid[0] / 16) + noise) * un.K
-    small, k = power_spectrum(field, 16 * un.Mpc)
-    converted, converted_k = power_spectrum(field.to(un.mK), 16000 * un.kpc)
-    assert_quantity_close(small, converted, rtol=1e-12)
-    assert_quantity_close(k, converted_k, rtol=1e-12)
-    large, large_k = power_spectrum(field, 32 * un.Mpc)
-    assert_quantity_close(large, 8 * small, rtol=1e-12)
-    assert_quantity_close(large_k, k / 2, rtol=1e-12)

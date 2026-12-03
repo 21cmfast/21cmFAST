@@ -461,14 +461,11 @@ def test_optional_field_ion(default_input_struct_lc: InputParameters):
     assert "nion_conditional_filtered_mcg" in ion.arrays
 
 
-@pytest.fixture(scope="module", params=["E-INTEGRAL", "CHMF-SAMPLER"])
+@pytest.fixture(scope="module")
 def inputs_for_units_check(
     default_input_struct_lc: InputParameters, request: pytest.FixtureRequest
 ) -> InputParameters:
-    """Enable optional fields across two source-model configurations.
-
-    They also differ in recombination model and Lyman-alpha heating.
-    """
+    """Enable optional fields for the source model selected by each test."""
     return default_input_struct_lc.evolve_input_structs(
         HII_DIM=2,
         DIM=4,
@@ -574,6 +571,9 @@ def test_brightness_temperature_units(
     )
 
 
+@pytest.mark.parametrize(
+    "inputs_for_units_check", ["E-INTEGRAL", "CHMF-SAMPLER"], indirect=True
+)
 def test_ts_box_units(inputs_for_units_check: InputParameters) -> None:
     """Check the dimensions of all TsBox fields enabled by the fixture."""
     box = ox.TsBox.new(inputs=inputs_for_units_check, redshift=10.0)
@@ -589,6 +589,9 @@ def test_ts_box_units(inputs_for_units_check: InputParameters) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "inputs_for_units_check", ["E-INTEGRAL", "CHMF-SAMPLER"], indirect=True
+)
 def test_ionized_box_units(inputs_for_units_check: InputParameters) -> None:
     """Check the dimensions of all IonizedBox fields enabled by the fixture."""
     box = ox.IonizedBox.new(inputs=inputs_for_units_check, redshift=10.0)
@@ -627,6 +630,9 @@ def test_halo_catalog_units(default_input_struct: InputParameters) -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "inputs_for_units_check", ["E-INTEGRAL", "CHMF-SAMPLER"], indirect=True
+)
 def test_perturbed_halo_catalog_units(
     inputs_for_units_check: InputParameters,
 ) -> None:
@@ -649,6 +655,9 @@ def test_perturbed_halo_catalog_units(
     )
 
 
+@pytest.mark.parametrize(
+    "inputs_for_units_check", ["E-INTEGRAL", "CHMF-SAMPLER"], indirect=True
+)
 def test_emissivity_fields_units(
     inputs_for_units_check: InputParameters,
 ) -> None:
@@ -675,6 +684,9 @@ def test_emissivity_fields_units(
     )
 
 
+@pytest.mark.parametrize(
+    "inputs_for_units_check", ["E-INTEGRAL", "CHMF-SAMPLER"], indirect=True
+)
 def test_radiation_fields_setup_units(
     inputs_for_units_check: InputParameters,
 ) -> None:
@@ -720,6 +732,9 @@ def test_radiation_fields_setup_units(
     )
 
 
+@pytest.mark.parametrize(
+    "inputs_for_units_check", ["E-INTEGRAL", "CHMF-SAMPLER"], indirect=True
+)
 def test_radiation_fields_units(
     inputs_for_units_check: InputParameters,
 ) -> None:

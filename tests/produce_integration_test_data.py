@@ -164,7 +164,8 @@ COEVAL_FIELDS.insert(COEVAL_FIELDS.index("spin_temperature"), "lowres_vx_2LPT")
 COEVAL_FIELDS.insert(COEVAL_FIELDS.index("spin_temperature"), "lowres_vx")
 COEVAL_FIELDS.insert(COEVAL_FIELDS.index("spin_temperature"), "lowres_density")
 
-GLOBAL_FIELDS = ("neutral_fraction", "brightness_temp")
+# These fields have vanishing means, so compare their RMS in coeval references.
+RMS_FIELDS = {"density", "velocity_z", "lowres_density", "lowres_vx", "lowres_vx_2LPT"}
 
 OPTIONS_TESTRUNS = {
     "simple": [18, {}],
@@ -517,6 +518,83 @@ def get_power_fields(
     return fields
 
 
+def get_global_fields(
+    inputs: InputParameters, *, kind: Literal["coeval", "lightcone"]
+) -> set[str]:
+    """Select global comparisons for the fields enabled by a configuration.
+
+    Coeval references include the initial-condition fields and use RMS for
+    zero-mean fields. Homogeneous recombinations are scalar, so they have a
+    global comparison even though they have no coeval power spectrum.
+    Lightcone references use existing global means, omitting density and
+    velocity because their scales are covered by the coeval RMS comparisons.
+
+    Parameters
+    ----------
+    inputs
+        Inputs for the integration-test configuration.
+    kind
+        Coeval or lightcone comparison.
+
+    Returns
+    -------
+    set of str
+        Fields whose means or RMS values must be compared.
+    """
+    fields = set(get_lc_fields(inputs))
+    if kind == "coeval":
+        fields |= get_power_fields(inputs, kind="coeval")
+    else:
+        fields -= {"density", "velocity_z"}
+    return fields
+
+
+def coeval_global_quantities(coeval: Coeval) -> dict[str, un.Quantity]:
+    """Return unit-aware box means, using RMS for fields whose means vanish.
+
+    Parameters
+    ----------
+    coeval
+        Populated coeval output from the integration configuration.
+
+    Returns
+    -------
+    dict of str to Quantity
+        One physical statistic for each enabled comparison field.
+    """
+    quantities = {}
+    for name in sorted(get_global_fields(coeval.inputs, kind="coeval")):
+        values = getattr(coeval, name)
+        if name in RMS_FIELDS:
+            value = np.sqrt(np.mean(np.square(values, dtype=np.float64)))
+        else:
+            value = np.mean(values, dtype=np.float64)
+        quantities[name] = un.Quantity(
+            value, field_unit(coeval.output_structs.values(), name)
+        )
+    return quantities
+
+
+def lightcone_global_quantities(lightcone: LightCone) -> dict[str, un.Quantity]:
+    """Attach declared units to the existing global lightcone means.
+
+    Parameters
+    ----------
+    lightcone
+        Populated lightcone output, including its global histories.
+
+    Returns
+    -------
+    dict of str to Quantity
+        Global histories for the fields selected by the configuration.
+    """
+    units = lightcone_field_units(lightcone)
+    return {
+        name: un.Quantity(lightcone.global_quantities[name], units[name])
+        for name in sorted(get_global_fields(lightcone.inputs, kind="lightcone"))
+    }
+
+
 def lightcone_field_units(lightcone: LightCone) -> dict[str, un.UnitBase]:
     """Resolve lightcone field units from the corresponding output declarations."""
     inputs = lightcone.inputs
@@ -527,7 +605,7 @@ def lightcone_field_units(lightcone: LightCone) -> dict[str, un.UnitBase]:
     if inputs.astro_options.USE_TS_FLUCT:
         definitions.append(TsBox.new(inputs=inputs, redshift=inputs.node_redshifts[0]))
     names = set(LIGHTCONE_FIELDS) & lightcone.lightcones.keys()
-    names |= set(GLOBAL_FIELDS)
+    names |= get_global_fields(inputs, kind="lightcone")
     return {name: field_unit(definitions, name) for name in names}
 
 
@@ -647,20 +725,16 @@ def produce_power_spectra_for_tests(
         for key, val in p.items():
             write_quantity(coeval_grp, f"power_{key}", val)
 
+        for key, value in coeval_global_quantities(coeval).items():
+            write_quantity(coeval_grp, f"global_{key}", value)
+
         lc_grp = fl.create_group("lightcone")
         write_quantity(lc_grp, "k", k_l)
         for key, val in p_l.items():
             write_quantity(lc_grp, f"power_{key}", val)
 
-        units = lightcone_field_units(lc)
-        for key in GLOBAL_FIELDS:
-            write_quantity(
-                lc_grp,
-                f"global_{key}",
-                un.Quantity(
-                    lc.global_quantities[key], units[key], dtype=None, copy=False
-                ),
-            )
+        for key, value in lightcone_global_quantities(lc).items():
+            write_quantity(lc_grp, f"global_{key}", value)
         if lc.inputs.matter_options.POWER_SPECTRUM == "CLASS":
             cosmo_tbls_grp = fl.create_group("cosmo_tables")
             trans_density_grp = cosmo_tbls_grp.create_group("transfer_density")
