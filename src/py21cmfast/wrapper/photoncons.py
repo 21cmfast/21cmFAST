@@ -321,8 +321,7 @@ def calibrate_photon_cons(
     prev_perturb = None
 
     # Arrays for redshift and neutral fraction for the calibration curve
-    # TODO: double check, this was empty before, was that a bug?
-    neutral_fraction_photon_cons = [1.0]
+    neutral_fraction_photon_cons = []
 
     # Initialise the analytic expression for the reionisation history
     logger.info("About to start photon conservation correction")
@@ -383,10 +382,15 @@ def calibrate_photon_cons(
     fast_node_redshifts = np.array(fast_node_redshifts[::-1])
     neutral_fraction_photon_cons = np.array(neutral_fraction_photon_cons[::-1])
 
+    # The loop appends a redshift after each box, so it ends with one more redshift
+    # than neutral fractions. Leave out the last redshift after the reversal (the
+    # starting redshift): C then gets one neutral fraction for each redshift, paired
+    # by position exactly as before, and no longer reads one value past the end of
+    # the neutral-fraction array.
     # Construct the spline for the calibration curve
     logger.info("Calibrating photon conservation correction")
     _calibrate_photon_conservation_correction(
-        redshifts_estimate=fast_node_redshifts,
+        redshifts_estimate=fast_node_redshifts[:-1],
         nf_estimate=neutral_fraction_photon_cons,
     )
 

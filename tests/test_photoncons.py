@@ -37,3 +37,30 @@ def test_alpha_photoncons_scan_varies_alpha(tiny_inputs, tiny_ics):
 
     q_alpha = data["Q_alpha"]
     assert not np.allclose(q_alpha, q_alpha[0])
+
+
+def test_calibration_gives_c_one_neutral_fraction_per_redshift(
+    tiny_inputs, tiny_ics, mocker
+):
+    """The calibration hands C the neutral fractions it computed, one per redshift.
+
+    The calibration loop ends with one more redshift than neutral fractions. C must
+    neither read past the end of the neutral-fraction array nor be given an invented
+    value to fill the gap: an invented neutral fraction of exactly 1 makes ``1 - nf``
+    zero and divides by zero in ``photoncons_alpha`` and ``photoncons_fesc``.
+    """
+    from py21cmfast.drivers import single_field
+    from py21cmfast.wrapper import photoncons
+
+    calibrate = mocker.spy(photoncons, "_calibrate_photon_conservation_correction")
+    boxes = mocker.spy(single_field, "compute_ionization_field")
+
+    p21c.setup_photon_cons(initial_conditions=tiny_ics, inputs=tiny_inputs)
+
+    redshifts = calibrate.call_args.kwargs["redshifts_estimate"]
+    neutral_fractions = calibrate.call_args.kwargs["nf_estimate"]
+    computed = [np.mean(box.get("neutral_fraction")) for box in boxes.spy_return_list]
+
+    assert len(redshifts) == len(neutral_fractions) == len(computed)
+    np.testing.assert_array_equal(neutral_fractions, computed[::-1])
+    assert np.all(np.diff(redshifts) > 0)
