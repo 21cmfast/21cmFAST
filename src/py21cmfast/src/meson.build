@@ -159,7 +159,25 @@ else
   endif
   gsl = dependency('gsl')
 endif
-nanobind = dependency('nanobind', static: true)
+# nanobind's wrap gives the module linker flags that strip it of its symbols (-Wl,-s,
+# or -Wl,-x -Wl,-S on macOS) unless meson's debug option is on, and meson-python always
+# configures a release build. The setuptools build never stripped, and a stripped
+# module is of no use to gdb, valgrind or a profiler, whatever DEBUG, PROFILE or
+# CFLAGS=-g ask for. So take nanobind as it is, but without those flags. (nanobind_dep
+# and dep_link_args are names in the wrap's meson.build: check them when the wrap is
+# updated.)
+nanobind_proj = subproject('nanobind')
+nanobind_link_args = []
+foreach arg : nanobind_proj.get_variable('dep_link_args')
+  if arg not in ['-Wl,-s', '-Wl,-x', '-Wl,-S']
+    nanobind_link_args += arg
+  endif
+endforeach
+nanobind = declare_dependency(
+  dependencies: nanobind_proj.get_variable('nanobind_dep').partial_dependency(
+    compile_args: true, includes: true, sources: true, links: true),
+  link_args: nanobind_link_args,
+)
 
 # FFTW in single precision, with threads. The C code calls fftwf_init_threads(), which
 # both of FFTW's threading libraries provide. Link the OpenMP one (fftw3f_omp), as the
