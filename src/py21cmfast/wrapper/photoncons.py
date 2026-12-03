@@ -483,8 +483,7 @@ def photoncons_alpha(inputs, **kwargs):
     # ratio of given alpha with calibration
     ratio_ref = (1 - ref_pc_data["nf_calibration"]) / ref_interp
 
-    # find N(alpha)/ref == ref/cal
-    ratio_diff = ratio_test - 1 / ratio_ref[None, :]
+    ratio_diff = ratio_test - 1 / ratio_ref[None, :]  # find N(alpha)/ref == ref/cal
     diff_test = (
         (test_pc_data)
         + (1 - ref_pc_data["nf_calibration"])[None, ...]

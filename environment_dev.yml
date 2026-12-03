@@ -115,4 +115,4 @@ dependencies:
   - pytest-plt
   - questionary
   - pip:
-    - pre-commit
+      - pre-commit
