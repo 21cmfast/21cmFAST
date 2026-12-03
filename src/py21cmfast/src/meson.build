@@ -167,21 +167,27 @@ endif
 # Export all symbols to ensure visibility for profiling
 add_project_arguments('-fvisibility=default', language: ['c', 'cpp'])
 
-# Apply optimization level
+# Apply optimization level. The flags are given to the extension module itself (its
+# c_args, cpp_args and link_args below), which meson places after CFLAGS, CPPFLAGS and
+# CXXFLAGS, so that they win over any optimisation flags given there, as they did in the
+# CFFI build (whose extra_compile_args came after CFLAGS). Project arguments would come
+# before CFLAGS, and CFLAGS=-O2 would then silently replace -Ofast.
+opt_args = []
+opt_link_args = []
 if py21c_opt_level == 'debug'
     message('Applying debug optimization flags: -O0 -g')
-    add_project_arguments('-O0', '-g', language: ['c', 'cpp'])
+    opt_args = ['-O0', '-g']
 elif py21c_opt_level == 'fast'
     message('Applying fast optimization flags: -O3 -march=native -ffast-math -flto')
-    add_project_arguments('-O3', '-march=native', '-ffast-math', '-flto', language: ['c', 'cpp'])
-    add_project_link_arguments('-flto', language: ['c', 'cpp'])
+    opt_args = ['-O3', '-march=native', '-ffast-math', '-flto']
+    opt_link_args = ['-flto']
 elif py21c_opt_level == 'release'
     message('Applying release optimization flags: -O3')
-    add_project_arguments('-O3', language: ['c', 'cpp'])
+    opt_args = ['-O3']
 else
     # 'standard' is the default: the flags of the earlier setuptools/CFFI build
     message('Applying standard optimization flags: -Ofast')
-    add_project_arguments('-Ofast', language: ['c', 'cpp'])
+    opt_args = ['-Ofast']
 endif
 
 # Apply PGO flags with explicit profile directory
@@ -246,6 +252,9 @@ py.extension_module(
   'c_21cmfast',
   all_source_files,
   dependencies: deps,
+  c_args: opt_args,
+  cpp_args: opt_args,
+  link_args: opt_link_args,
   install: true,
   subdir:'py21cmfast',
 )
