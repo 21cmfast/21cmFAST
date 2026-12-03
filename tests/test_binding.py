@@ -376,3 +376,39 @@ def test_package_uses_only_bound_names():
             ):
                 missing.setdefault(str(path.relative_to(package)), set()).add(node.attr)
     assert not missing, f"looked up on the C module but not exported: {missing}"
+
+
+def test_last_argument_type_reads_several_arguments():
+    """The signature reader finds the last argument's type among several arguments.
+
+    An array type contains commas of its own, so the arguments may be split only at
+    commas outside the brackets.
+    """
+    from py21cmfast.wrapper._utils import _last_argument_type
+
+    assert _last_argument_type(lib.ComputeTau) == "float"
+    assert _last_argument_type(lib.compute_mturns) == "float"
+    assert _last_argument_type(lib.get_sigma).startswith("ndarray[dtype=float64")
+    assert _last_argument_type(lib.ComputeZstart_PhotonCons).startswith(
+        "ndarray[dtype=float64"
+    )
+
+
+def test_exposing_an_array_without_a_c_field_raises():
+    """An output struct refuses an array for which the C struct has no setter."""
+    from py21cmfast.wrapper.arrays import Array
+    from py21cmfast.wrapper.structs import StructWrapper
+
+    struct = StructWrapper("InitialConditions")
+    array = Array(shape=(2, 2, 2)).initialize()
+    with pytest.raises(TypeError, match="no setter found"):
+        struct.expose_to_c(array, "not_a_field")
+
+
+def test_struct_instance_refuses_unknown_attributes():
+    """Setting a name that the C struct lacks raises, instead of being kept in Python only."""
+    from py21cmfast.wrapper.structs import StructInstanceWrapper
+
+    settings = StructInstanceWrapper(lib.get_config_settings())
+    with pytest.raises(AttributeError, match="not_a_setting"):
+        settings.not_a_setting = 1
