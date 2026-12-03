@@ -108,7 +108,8 @@ def _calibrate_photon_conservation_correction(*, redshifts_estimate, nf_estimate
     xHI = nf_estimate
 
     logger.debug(f"PhotonCons nf estimates: {nf_estimate}")
-    return lib.PhotonCons_Calibration(z, xHI)
+    status = lib.PhotonCons_Calibration(z, xHI)
+    _process_exitcode(status, lib.PhotonCons_Calibration, ())
 
 
 def _calc_zstart_photon_cons():

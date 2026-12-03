@@ -1127,7 +1127,7 @@ def sample_halos_from_conditions(
     # temporary copy by nanobind (upstream reinterprets an int buffer through a float cast).
     halocrd_out = np.zeros((buffer_size, 3)).astype("f4")
 
-    lib.single_test_sample(
+    status = lib.single_test_sample(
         inputs.random_seed,
         cond_array,
         crd_in,
@@ -1140,6 +1140,9 @@ def sample_halos_from_conditions(
         exp_M,
         halomass_out,
         halocrd_out,
+    )
+    _process_exitcode(
+        status, lib.single_test_sample, (inputs.random_seed, redshift, z_prev)
     )
 
     return {
@@ -1266,7 +1269,7 @@ def convert_halo_properties(
     sfr_rng = sfr_rng.astype("f4")
     xray_rng = xray_rng.astype("f4")
 
-    lib.test_halo_props(
+    status = lib.test_halo_props(
         redshift,
         vcb_grid,
         J_21_LW_grid,
@@ -1279,6 +1282,7 @@ def convert_halo_properties(
         xray_rng,
         out_buffer,
     )
+    _process_exitcode(status, lib.test_halo_props, (redshift, n_halos))
 
     out_buffer = out_buffer.reshape(n_halos, 11)
 

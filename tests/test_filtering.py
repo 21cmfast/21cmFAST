@@ -10,6 +10,7 @@ from scipy.stats import binned_statistic as binstat
 
 from py21cmfast import InputParameters
 from py21cmfast.drivers._global_initialization import init_c_state
+from py21cmfast.wrapper.exceptions import _process_exitcode
 
 from . import produce_integration_test_data as prd
 from .test_c_interpolation_tables import print_failure_stats
@@ -34,7 +35,7 @@ def call_test_filter(
 ):
     output_box = np.zeros((inputs.simulation_options.HII_DIM,) * 3, dtype="f8")
 
-    lib.test_filter(
+    status = lib.test_filter(
         input_box,
         R,
         R_param,
@@ -42,6 +43,7 @@ def call_test_filter(
         filter_flag,
         output_box,
     )
+    _process_exitcode(status, lib.test_filter, (R, R_param, R_star, filter_flag))
     return output_box
 
 

@@ -546,6 +546,11 @@ NB_MODULE(c_21cmfast, m) {
              [](BrightnessTemp& self, nb::ndarray<float> array) { self.tau_21 = array.data(); });
 
     // Function Bindings
+    // A function whose C version returns a status code returns that code unchanged, as it
+    // did under CFFI, and the Python wrapper turns a non-zero code into the matching
+    // py21cmfast exception (_process_exitcode in wrapper/exceptions.py). The binding itself
+    // raises only for arguments that C could not use safely.
+
     // OutputStruct COMPUTE FUNCTIONS
     m.def("ComputeInitialConditions", &ComputeInitialConditions);
     m.def("ComputePerturbedField", &ComputePerturbedField);
@@ -566,21 +571,13 @@ NB_MODULE(c_21cmfast, m) {
               if (xH_estimate.size() != n_spline) {
                   throw std::runtime_error("Array sizes do not match the specified NSpline.");
               }
-              int status = PhotonCons_Calibration(z_estimate.data(), xH_estimate.data(), n_spline);
-              if (status != 0) {
-                  throw std::runtime_error("PhotonCons_Calibration failed with status: " +
-                                           std::to_string(status));
-              }
+              return PhotonCons_Calibration(z_estimate.data(), xH_estimate.data(), n_spline);
           });
     m.def("ComputeZstart_PhotonCons", [](nb::ndarray<double> zstart) {
         if (zstart.size() != 1) {
             throw std::runtime_error("zstart array must have size 1.");
         }
-        int status = ComputeZstart_PhotonCons(zstart.data());
-        if (status != 0) {
-            throw std::runtime_error("ComputeZstart_PhotonCons failed with status: " +
-                                     std::to_string(status));
-        }
+        return ComputeZstart_PhotonCons(zstart.data());
     });
     m.def("adjust_redshifts_for_photoncons",
           [](double z_step_factor, nb::ndarray<float> redshift, nb::ndarray<float> stored_redshift,
@@ -600,14 +597,10 @@ NB_MODULE(c_21cmfast, m) {
                   throw std::runtime_error(
                       "Ndata_analytic, Ndata_calibration, and Ndata_PhotonCons must have size 1.");
               }
-              int status = ObtainPhotonConsData(
-                  z_at_Q_data.data(), Q_data.data(), Ndata_analytic.data(), z_cal_data.data(),
-                  nf_cal_data.data(), Ndata_calibration.data(), PhotonCons_NFdata.data(),
-                  PhotonCons_deltaz.data(), Ndata_PhotonCons.data());
-              if (status != 0) {
-                  throw std::runtime_error("ObtainPhotonConsData failed with status: " +
-                                           std::to_string(status));
-              }
+              return ObtainPhotonConsData(z_at_Q_data.data(), Q_data.data(), Ndata_analytic.data(),
+                                          z_cal_data.data(), nf_cal_data.data(),
+                                          Ndata_calibration.data(), PhotonCons_NFdata.data(),
+                                          PhotonCons_deltaz.data(), Ndata_PhotonCons.data());
           });
     m.def("FreePhotonConsMemory", &FreePhotonConsMemory);
     m.def("Free_cosmo_tables_global", &Free_cosmo_tables_global);
@@ -811,14 +804,10 @@ NB_MODULE(c_21cmfast, m) {
                   out_m_cell.shape(0) != n_condition || out_m_exp.shape(0) != n_condition) {
                   throw std::runtime_error("Output arrays must match the number of conditions.");
               }
-              int status = single_test_sample(seed, n_condition, conditions.data(), cond_crd.data(),
-                                              z_out, z_in, out_n_tot.data(), out_n_cell.data(),
-                                              out_n_exp.data(), out_m_cell.data(), out_m_exp.data(),
-                                              out_halo_masses.data(), out_halo_coords.data());
-              if (status != 0) {
-                  throw std::runtime_error("single_test_sample failed with status: " +
-                                           std::to_string(status));
-              }
+              return single_test_sample(seed, n_condition, conditions.data(), cond_crd.data(),
+                                        z_out, z_in, out_n_tot.data(), out_n_cell.data(),
+                                        out_n_exp.data(), out_m_cell.data(), out_m_exp.data(),
+                                        out_halo_masses.data(), out_halo_coords.data());
           });
 
     // test_halo_props writes 11 properties per halo (EmissivityFields.c, test_halo_props).
@@ -841,14 +830,10 @@ NB_MODULE(c_21cmfast, m) {
                                      std::to_string(xray_rng.size()) + ", halo_props_out " +
                                      std::to_string(halo_props_out.size()) + " (want 11 per halo)");
         }
-        int status = test_halo_props(redshift, vcb_grid.data(), J21_LW_grid.data(),
-                                     z_re_grid.data(), Gamma12_ion_grid.data(), n_halos,
-                                     halo_masses.data(), halo_coords.data(), star_rng.data(),
-                                     sfr_rng.data(), xray_rng.data(), halo_props_out.data());
-        if (status != 0) {
-            throw std::runtime_error("test_halo_props failed with status: " +
-                                     std::to_string(status));
-        }
+        return test_halo_props(redshift, vcb_grid.data(), J21_LW_grid.data(), z_re_grid.data(),
+                               Gamma12_ion_grid.data(), n_halos, halo_masses.data(),
+                               halo_coords.data(), star_rng.data(), sfr_rng.data(), xray_rng.data(),
+                               halo_props_out.data());
     });
 
     m.def("test_filter", [](nb::ndarray<float> input_box, double R, double R_param, double R_star,
@@ -857,10 +842,7 @@ NB_MODULE(c_21cmfast, m) {
         if (result.size() != n_elements) {
             throw std::runtime_error("result array must have the same size as input_box.");
         }
-        int status = test_filter(input_box.data(), R, R_param, R_star, filter_flag, result.data());
-        if (status != 0) {
-            throw std::runtime_error("test_filter failed with status: " + std::to_string(status));
-        }
+        return test_filter(input_box.data(), R, R_param, R_star, filter_flag, result.data());
     });
 
     // Multiple-scattering filter helpers (used by tests/test_filtering.py)

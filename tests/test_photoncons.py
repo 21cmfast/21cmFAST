@@ -1,5 +1,7 @@
 """Tests of photon conservation in 21cmFAST."""
 
+import logging
+
 import numpy as np
 import pytest
 
@@ -64,3 +66,15 @@ def test_calibration_gives_c_one_neutral_fraction_per_redshift(
     assert len(redshifts) == len(neutral_fractions) == len(computed)
     np.testing.assert_array_equal(neutral_fractions, computed[::-1])
     assert np.all(np.diff(redshifts) > 0)
+
+
+def test_photoncons_setup_logs_no_errors(tiny_inputs, tiny_ics, caplog):
+    """A successful photon-conservation set-up logs nothing at ERROR level.
+
+    Bindings that returned None in place of the C status code made the status check
+    log "Error code None" as an error on every run.
+    """
+    inputs = tiny_inputs.evolve_input_structs(PHOTON_CONS_TYPE="alpha-photoncons")
+    with caplog.at_level(logging.ERROR):
+        p21c.setup_photon_cons(initial_conditions=tiny_ics, inputs=inputs)
+    assert not [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
