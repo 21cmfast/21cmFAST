@@ -12,8 +12,12 @@ Non-Python Dependencies
 ``21cmFAST`` relies on some C libraries which must be installed on your system
 prior to installation.
 
-The first thing you will need is a C compiler. We support ``gcc`` (with
-``-fopenmp`` support) and ``clang`` (with ``-fopenmp`` support via ``libomp``).
+The first thing you will need is a C compiler and a C++ compiler (with C++17
+support) from the same family: ``gcc`` with ``g++``, or ``clang`` with ``clang++``.
+Both need OpenMP support (``-fopenmp``; for ``clang`` this comes from ``libomp``).
+The C++ compiler builds the binding between Python and the C code and links the two
+into one module, which must use a single OpenMP runtime; see below for how to choose
+the compilers.
 
 The C libraries required are:
 
@@ -40,7 +44,7 @@ import time. Very often this works out of the box (according to the below instru
 but if you have multiple compilers installed, or if you are on a HPC environment where
 the compilers are not in the standard location, then you may need to specify the compiler
 and library locations explicitly (see below). This includes the `CXX` compiler used to
-compile the C++ code in `classy`, which is a dependency.
+compile ``21cmFAST``'s own binding and the C++ code in `classy`, which is a dependency.
 
 
 .. tab-set::
@@ -66,9 +70,10 @@ compile the C++ code in `classy`, which is a dependency.
 
             sudo apt-get install libfftw3-dev libgsl-dev libomp-dev pkg-config
 
-        On Ubuntu (but not, apparently, Arch-based distros) if using clang instead of
-        gcc, you will also need to point the linker to the specific version of ``libomp``
-        installed by `apt-get`. You can do this (for example, with clang v15) with::
+        If you use clang instead of gcc, set both ``CC=clang`` and ``CXX=clang++``
+        (see below). On Ubuntu (but not, apparently, Arch-based distros) you will also
+        need to point the linker to the specific version of ``libomp`` installed by
+        `apt-get`. You can do this (for example, with clang v15) with::
 
             export OMP_LIB="/usr/lib/llvm-15/lib"
 
@@ -110,9 +115,13 @@ by the compiler when installing ``21cmFAST``. If they are installed to a place n
 The following options will be set as options at the front of the installation command
 (see below).
 
-To specify the C compiler, use ``CC`` (e.g. ``CC=gcc`` or ``CC=clang``). Usually this
-will not be necessary since the default compiler should work. However, if you'd like to
-use ``clang`` on linux, for example, you may need to set ``CC`` explicitly.
+To choose the compilers, set ``CC`` for C and ``CXX`` for C++, always together and from
+the same family: ``CC=gcc CXX=g++`` or ``CC=clang CXX=clang++``. Usually this will not be
+necessary, since the default compilers (``cc`` and ``c++``) should work. However, if
+you'd like to use ``clang`` on Linux, for example, set both: ``CC=clang`` alone leaves
+the C++ compiler at the system default (``g++`` on most Linux systems), and the build
+then stops with a message saying so, because a mixed pair would put two different
+OpenMP runtimes into one module.
 
 To add a library search path, use ``<LIBRARY>_LIB`` where ``<LIBRARY>`` is either
 ``GSL`` or ``FFTW``. For example, if ``gsl`` is installed in ``/opt/local/lib``, then

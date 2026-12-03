@@ -20,6 +20,8 @@ jobs:
       PYTHON: ${{ matrix.python-version }}
       OS: ${{ matrix.os }}
       CC: ${{ matrix.compiler }}
+      # The C++ compiler must come from the same family as CC (see docs/installation.rst).
+      CXX: ${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }}
     name: Test Suite
     runs-on: ${{ matrix.os }}
     strategy:
