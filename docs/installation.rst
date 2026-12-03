@@ -193,8 +193,8 @@ an optimisation level given there (``-O2``, say) does not replace them: use
 
 Logging in C-Code
 ~~~~~~~~~~~~~~~~~
-By default, the C-code will only print to stderr when it encounters warnings or
-critical errors. However, there exist several levels of logging output that can be
+By default, the C-code will only print to stderr when it encounters critical
+errors. However, there exist several levels of logging output that can be
 switched on, but only at compilation time. To enable these, use the following
 compilation option::
 
@@ -207,8 +207,8 @@ The ``<log_level>`` can be any non-negative integer, or one of the following
 
 If an integer is passed, it corresponds to the above levels in order (starting
 from zero). Be careful if the level is set to 0 (or NONE), as useful error
-and warning messages will not be printed. By default, the log level is 2 (or
-WARNING), unless the DEBUG=1 environment variable is set, in which case the
+and warning messages will not be printed. By default, the log level is 1 (or
+ERROR), unless the DEBUG=1 environment variable is set, in which case the
 default is 4 (or DEBUG). Using very high levels (eg. ULTRA_DEBUG) can print out
 *a lot* of information and make the run time much longer, but may be useful
 in some specific cases.
