@@ -9,6 +9,8 @@
 project('21cmFAST', ['c', 'cpp'],
    version : run_command(find_program('python3', 'python'), '-m', 'setuptools_scm',
                          check: true).stdout().strip(),
+   # meson.options, which holds the log_level option, needs meson 1.1
+   meson_version : '>= 1.1',
    default_options : ['cpp_std=c++17'],
 )
 
