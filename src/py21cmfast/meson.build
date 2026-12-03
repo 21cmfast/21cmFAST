@@ -29,7 +29,12 @@ pure_subdirs = [
 # Install the Python code
 install_root = py.get_install_dir()
 foreach subdir: pure_subdirs
-  install_subdir(subdir, install_dir: install_root / 'py21cmfast')
+  install_subdir(
+    subdir,
+    install_dir: install_root / 'py21cmfast',
+    install_tag: 'python-runtime',
+    exclude_directories: ['__pycache__'],
+  )
 endforeach
 
 # Build C-extension
