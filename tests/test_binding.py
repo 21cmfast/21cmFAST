@@ -197,3 +197,15 @@ def test_long_c_call_lets_other_threads_run():
     during = [t for t in ticks if start < t < end]
     # A thread holding the GIL for the whole call would allow one or two ticks at most.
     assert len(during) > 10, f"{len(during)} ticks during a {end - start:.2f} s C call"
+
+
+def test_lib_alias():
+    """``from py21cmfast.c_21cmfast import lib`` still reaches the C functions.
+
+    Under CFFI the functions lived in ``c_21cmfast.lib``, and code outside the package
+    imports them from there.
+    """
+    from py21cmfast.c_21cmfast import lib as alias
+
+    assert alias is lib
+    assert alias.ComputeInitialConditions is lib.ComputeInitialConditions

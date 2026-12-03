@@ -836,4 +836,10 @@ NB_MODULE(c_21cmfast, m) {
     // read and mutate the C global faithfully.
     m.def("get_photon_cons_allocated", []() { return photon_cons_allocated; });
     m.def("set_photon_cons_allocated", [](bool value) { photon_cons_allocated = value; });
+
+    // Under CFFI the C functions were reached as py21cmfast.c_21cmfast.lib, and code outside
+    // this package imports them that way: `from py21cmfast.c_21cmfast import lib`. The module
+    // is its own `lib`, so that import keeps working. (CFFI's `ffi` object has no
+    // counterpart.)
+    m.attr("lib") = m;
 }
