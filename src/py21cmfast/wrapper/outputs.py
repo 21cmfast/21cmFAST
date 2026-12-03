@@ -254,8 +254,13 @@ class OutputStruct(ABC):
                 self._struct.expose_to_c(array, name)
 
         for k in self._struct.primitive_fields:
-            if getattr(self, k) is not None:
-                setattr(self._cstruct, k, getattr(self, k))
+            value = getattr(self, k)
+            if value is not None:
+                # Scalars read back from a file are NumPy scalars, and the binding's
+                # integer fields do not accept all of them (numpy.bool_, for one).
+                if isinstance(value, np.generic):
+                    value = value.item()
+                setattr(self._cstruct, k, value)
 
     def pull_from_backend(self):
         """Sync the current state of the object with the underlying C-struct.

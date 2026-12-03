@@ -414,6 +414,16 @@ def test_optional_setup_radiation_fields(default_input_struct_lc: InputParameter
     assert "filtered_sfrd_mcg_for_lya" in rfs.arrays
 
 
+def test_numpy_scalars_reach_the_c_struct(default_input_struct_lc: InputParameters):
+    """Scalar fields may hold NumPy scalars, as they do when read back from a file."""
+    rfs = ox.RadiationFieldsSetup.new(redshift=0.0, inputs=default_input_struct_lc)
+    rfs.NO_LIGHT = np.bool_(False)
+    rfs.Q_HI_zp = np.float32(0.5)
+    rfs.push_to_backend()
+    assert rfs._cstruct.NO_LIGHT == 0
+    assert rfs._cstruct.Q_HI_zp == 0.5
+
+
 def test_optional_field_ts(default_input_struct_lc: InputParameters):
     """Ensure that the correct TsBox fields are set based on the parameters."""
     ts = ox.TsBox.new(redshift=0.0, inputs=default_input_struct_lc)
