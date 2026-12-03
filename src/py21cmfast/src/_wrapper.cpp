@@ -445,25 +445,29 @@ NB_MODULE(c_21cmfast, m) {
         .def("set_tau_21", array_setter(&BrightnessTemp::tau_21), array_arg("array"));
 
     // Function Bindings
+    // The bindings given release_gil let other Python threads run while C works, as CFFI did
+    // for every call. Each of them touches no Python object once its arguments are converted.
+    const auto release_gil = nb::call_guard<nb::gil_scoped_release>();
+
     // A function whose C version returns a status code returns that code unchanged, as it
     // did under CFFI, and the Python wrapper turns a non-zero code into the matching
     // py21cmfast exception (_process_exitcode in wrapper/exceptions.py). The binding itself
     // raises only for arguments that C could not use safely.
 
     // OutputStruct COMPUTE FUNCTIONS
-    m.def("ComputeInitialConditions", &ComputeInitialConditions);
-    m.def("ComputePerturbedField", &ComputePerturbedField);
-    m.def("ComputeHaloCatalog", &ComputeHaloCatalog);
-    m.def("ComputePerturbedHaloCatalog", &ComputePerturbedHaloCatalog);
-    m.def("ComputeTsBox", &ComputeTsBox);
-    m.def("ComputeIonizedBox", &ComputeIonizedBox);
-    m.def("ComputeBrightnessTemp", &ComputeBrightnessTemp);
-    m.def("ComputeEmissivityFields", &ComputeEmissivityFields);
-    m.def("SetupRadiationFields", &SetupRadiationFields);
-    m.def("UpdateRadiationFields", &UpdateRadiationFields);
+    m.def("ComputeInitialConditions", &ComputeInitialConditions, release_gil);
+    m.def("ComputePerturbedField", &ComputePerturbedField, release_gil);
+    m.def("ComputeHaloCatalog", &ComputeHaloCatalog, release_gil);
+    m.def("ComputePerturbedHaloCatalog", &ComputePerturbedHaloCatalog, release_gil);
+    m.def("ComputeTsBox", &ComputeTsBox, release_gil);
+    m.def("ComputeIonizedBox", &ComputeIonizedBox, release_gil);
+    m.def("ComputeBrightnessTemp", &ComputeBrightnessTemp, release_gil);
+    m.def("ComputeEmissivityFields", &ComputeEmissivityFields, release_gil);
+    m.def("SetupRadiationFields", &SetupRadiationFields, release_gil);
+    m.def("UpdateRadiationFields", &UpdateRadiationFields, release_gil);
 
     // PHOTON CONSERVATION MODEL FUNCTIONS
-    m.def("InitialisePhotonCons", &InitialisePhotonCons);
+    m.def("InitialisePhotonCons", &InitialisePhotonCons, release_gil);
     m.def(
         "PhotonCons_Calibration",
         [](carray<const double> z_estimate, carray<const double> xH_estimate) {
@@ -472,14 +476,14 @@ NB_MODULE(c_21cmfast, m) {
             return PhotonCons_Calibration(input_data(z_estimate), input_data(xH_estimate),
                                           n_spline);
         },
-        array_arg("z_estimate"), array_arg("xH_estimate"));
+        array_arg("z_estimate"), array_arg("xH_estimate"), release_gil);
     m.def(
         "ComputeZstart_PhotonCons",
         [](carray<double> zstart) {
             require_size(zstart, 1, "ComputeZstart_PhotonCons", "zstart");
             return ComputeZstart_PhotonCons(zstart.data());
         },
-        array_arg("zstart"));
+        array_arg("zstart"), release_gil);
     m.def(
         "adjust_redshifts_for_photoncons",
         [](double z_step_factor, carray<float> redshift, carray<float> stored_redshift,
@@ -493,7 +497,7 @@ NB_MODULE(c_21cmfast, m) {
         },
         nb::arg("z_step_factor"), array_arg("redshift"), array_arg("stored_redshift"),
         array_arg("absolute_delta_z"));
-    m.def("determine_deltaz_for_photoncons", &determine_deltaz_for_photoncons);
+    m.def("determine_deltaz_for_photoncons", &determine_deltaz_for_photoncons, release_gil);
     m.def(
         "ObtainPhotonConsData",
         [](carray<double> z_at_Q_data, carray<double> Q_data, carray<int> Ndata_analytic,
@@ -535,7 +539,8 @@ NB_MODULE(c_21cmfast, m) {
                              M_h_z.data(), log10phi.data());
         },
         nb::arg("component"), nb::arg("n_bins_mass"), array_arg("z_LF"), array_arg("M_TURNs_ACG"),
-        array_arg("M_TURNs_MCG"), array_arg("M_uv_z"), array_arg("M_h_z"), array_arg("log10phi"));
+        array_arg("M_TURNs_MCG"), array_arg("M_uv_z"), array_arg("M_h_z"), array_arg("log10phi"),
+        release_gil);
     m.def(
         "ComputeTau",
         [](carray<const float> redshifts, carray<const float> global_xHI, float z_re_HeII) {
@@ -547,20 +552,20 @@ NB_MODULE(c_21cmfast, m) {
             return ComputeTau(n_redshifts, input_data(redshifts), input_data(global_xHI),
                               z_re_HeII);
         },
-        array_arg("redshifts"), array_arg("global_xHI"), nb::arg("z_re_HeII"));
+        array_arg("redshifts"), array_arg("global_xHI"), nb::arg("z_re_HeII"), release_gil);
 
     // Initialisation functions needed in the wrapper
 
-    m.def("init_ps", &init_ps);
-    m.def("init_heat", &init_heat);
-    m.def("init_MHR", &init_MHR);
-    m.def("CreateFFTWWisdoms", &CreateFFTWWisdoms);
+    m.def("init_ps", &init_ps, release_gil);
+    m.def("init_heat", &init_heat, release_gil);
+    m.def("init_MHR", &init_MHR, release_gil);
+    m.def("CreateFFTWWisdoms", &CreateFFTWWisdoms, release_gil);
     m.def("clean_fftw", &clean_fftw);
-    m.def("test_dft_cube", &test_dft_cube);
+    m.def("test_dft_cube", &test_dft_cube, release_gil);
     m.def("Broadcast_struct_global_noastro", &Broadcast_struct_global_noastro);
     m.def("Broadcast_struct_global_all", &Broadcast_struct_global_all);
-    m.def("initialize_sigma_tables", &initialize_sigma_tables);
-    m.def("initialise_GL", &initialise_GL);
+    m.def("initialize_sigma_tables", &initialize_sigma_tables, release_gil);
+    m.def("initialise_GL", &initialise_GL, release_gil);
 
     // Free memory routines
     m.def("destruct_heat", &destruct_heat);
@@ -579,7 +584,7 @@ NB_MODULE(c_21cmfast, m) {
             require_size(dsigmasqdm_out, n_masses, "get_sigma", "dsigmasqdm_out");
             get_sigma(n_masses, input_data(mass_values), sigma_out.data(), dsigmasqdm_out.data());
         },
-        array_arg("mass_values"), array_arg("sigma_out"), array_arg("dsigmasqdm_out"));
+        array_arg("mass_values"), array_arg("sigma_out"), array_arg("dsigmasqdm_out"), release_gil);
 
     m.def(
         "get_condition_integrals",
@@ -592,7 +597,7 @@ NB_MODULE(c_21cmfast, m) {
                                     out_n_exp.data(), out_m_exp.data());
         },
         nb::arg("redshift"), nb::arg("z_prev"), array_arg("cond_values"), array_arg("out_n_exp"),
-        array_arg("out_m_exp"));
+        array_arg("out_m_exp"), release_gil);
 
     m.def(
         "get_halo_chmf_interval",
@@ -606,7 +611,7 @@ NB_MODULE(c_21cmfast, m) {
                                    n_masslim, input_data(lnM_lo), input_data(lnM_hi), out_n.data());
         },
         nb::arg("redshift"), nb::arg("z_prev"), array_arg("cond_values"), array_arg("lnM_lo"),
-        array_arg("lnM_hi"), array_arg("out_n"));
+        array_arg("lnM_hi"), array_arg("out_n"), release_gil);
 
     m.def(
         "get_halomass_at_probability",
@@ -620,7 +625,7 @@ NB_MODULE(c_21cmfast, m) {
                                         input_data(probabilities), out_mass.data());
         },
         nb::arg("redshift"), nb::arg("z_prev"), array_arg("cond_values"),
-        array_arg("probabilities"), array_arg("out_mass"));
+        array_arg("probabilities"), array_arg("out_mass"), release_gil);
 
     m.def(
         "get_unconditional_sfrd",
@@ -638,7 +643,7 @@ NB_MODULE(c_21cmfast, m) {
                                    out_sfrd_acg.data(), out_sfrd_mcg.data());
         },
         array_arg("redshifts"), array_arg("log10_turnovers_acg"), array_arg("log10_turnovers_mcg"),
-        array_arg("out_sfrd_acg"), array_arg("out_sfrd_mcg"));
+        array_arg("out_sfrd_acg"), array_arg("out_sfrd_mcg"), release_gil);
 
     m.def(
         "get_unconditional_nion",
@@ -656,7 +661,7 @@ NB_MODULE(c_21cmfast, m) {
                                    out_nion_acg.data(), out_nion_mcg.data());
         },
         array_arg("redshifts"), array_arg("log10_turnovers_acg"), array_arg("log10_turnovers_mcg"),
-        array_arg("out_nion_acg"), array_arg("out_nion_mcg"));
+        array_arg("out_nion_acg"), array_arg("out_nion_mcg"), release_gil);
 
     m.def(
         "get_conditional_fcoll_eps",
@@ -669,7 +674,7 @@ NB_MODULE(c_21cmfast, m) {
                                       out_fcoll.data(), out_dfcoll.data());
         },
         nb::arg("redshift"), nb::arg("R"), array_arg("densities"), array_arg("out_fcoll"),
-        array_arg("out_dfcoll"));
+        array_arg("out_dfcoll"), release_gil);
 
     m.def(
         "get_conditional_sfrd",
@@ -682,7 +687,8 @@ NB_MODULE(c_21cmfast, m) {
                                  log10_mturn_mcg, out_sfrd_acg.data(), out_sfrd_mcg.data());
         },
         nb::arg("redshift"), nb::arg("R"), array_arg("densities"), nb::arg("log10_mturn_acg"),
-        nb::arg("log10_mturn_mcg"), array_arg("out_sfrd_acg"), array_arg("out_sfrd_mcg"));
+        nb::arg("log10_mturn_mcg"), array_arg("out_sfrd_acg"), array_arg("out_sfrd_mcg"),
+        release_gil);
 
     m.def(
         "get_conditional_nion",
@@ -695,7 +701,8 @@ NB_MODULE(c_21cmfast, m) {
                                  log10_mturn_mcg, out_nion_acg.data(), out_nion_mcg.data());
         },
         nb::arg("redshift"), nb::arg("R"), array_arg("densities"), nb::arg("log10_mturn_acg"),
-        nb::arg("log10_mturn_mcg"), array_arg("out_nion_acg"), array_arg("out_nion_mcg"));
+        nb::arg("log10_mturn_mcg"), array_arg("out_nion_acg"), array_arg("out_nion_mcg"),
+        release_gil);
 
     m.def(
         "get_conditional_xray_emissivity",
@@ -707,7 +714,7 @@ NB_MODULE(c_21cmfast, m) {
                                             log10_mturn_acg, log10_mturn_mcg, out_xray.data());
         },
         nb::arg("redshift"), nb::arg("R"), array_arg("densities"), nb::arg("log10_mturn_acg"),
-        nb::arg("log10_mturn_mcg"), array_arg("out_xray"));
+        nb::arg("log10_mturn_mcg"), array_arg("out_xray"), release_gil);
 
     // Error framework testing
     m.def("SomethingThatCatches", &SomethingThatCatches);
@@ -744,7 +751,7 @@ NB_MODULE(c_21cmfast, m) {
         nb::arg("seed"), array_arg("conditions"), array_arg("cond_crd"), nb::arg("z_out"),
         nb::arg("z_in"), array_arg("out_n_tot"), array_arg("out_n_cell"), array_arg("out_n_exp"),
         array_arg("out_m_cell"), array_arg("out_m_exp"), array_arg("out_halo_masses"),
-        array_arg("out_halo_coords"));
+        array_arg("out_halo_coords"), release_gil);
 
     // test_halo_props writes 11 properties per halo (EmissivityFields.c, test_halo_props).
     m.def(
@@ -771,7 +778,7 @@ NB_MODULE(c_21cmfast, m) {
         nb::arg("redshift"), array_arg("vcb_grid"), array_arg("J21_LW_grid"),
         array_arg("z_re_grid"), array_arg("Gamma12_ion_grid"), array_arg("halo_masses"),
         array_arg("halo_coords"), array_arg("star_rng"), array_arg("sfr_rng"),
-        array_arg("xray_rng"), array_arg("halo_props_out"));
+        array_arg("xray_rng"), array_arg("halo_props_out"), release_gil);
 
     m.def(
         "test_filter",
@@ -782,7 +789,7 @@ NB_MODULE(c_21cmfast, m) {
                                result.data());
         },
         array_arg("input_box"), nb::arg("R"), nb::arg("R_param"), nb::arg("R_star"),
-        nb::arg("filter_flag"), array_arg("result"));
+        nb::arg("filter_flag"), array_arg("result"), release_gil);
 
     // Multiple-scattering filter helpers (used by tests/test_filtering.py)
     m.def("compute_mu_for_multiple_scattering", &compute_mu_for_multiple_scattering);

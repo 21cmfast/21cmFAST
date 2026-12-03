@@ -1,6 +1,8 @@
 """Tests of the nanobind binding of the C library (py21cmfast.c_21cmfast)."""
 
 import re
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -157,3 +159,41 @@ def test_array_sizes_are_checked(probabilities):
         lib.get_halomass_at_probability(
             10.0, -1.0, np.zeros(3), probabilities, np.zeros(3)
         )
+
+
+def test_long_c_call_lets_other_threads_run():
+    """Other Python threads keep running during a long C call, as they did under CFFI.
+
+    test_dft_cube repeats an FFT as often as it is asked to. It sets OpenMP to one
+    thread, which does not carry over: every OpenMP region in the C code either names
+    its thread count or follows a call that sets it.
+    """
+    assert lib.test_dft_cube(32, 1, 1) == 0  # the first call sets FFTW up
+    start = time.perf_counter()
+    assert lib.test_dft_cube(32, 1, 50) == 0
+    per_repeat = (time.perf_counter() - start) / 50
+    repeats = max(50, int(0.3 / max(per_repeat, 1e-6)))
+
+    stop = threading.Event()
+    ticks = []
+
+    def tick():
+        while not stop.is_set():
+            ticks.append(time.perf_counter())
+            time.sleep(0.002)
+
+    thread = threading.Thread(target=tick, daemon=True)
+    thread.start()
+    while not ticks:
+        time.sleep(0.001)
+
+    start = time.perf_counter()
+    status = lib.test_dft_cube(32, 1, repeats)
+    end = time.perf_counter()
+    stop.set()
+    thread.join()
+
+    assert status == 0
+    during = [t for t in ticks if start < t < end]
+    # A thread holding the GIL for the whole call would allow one or two ticks at most.
+    assert len(during) > 10, f"{len(during)} ticks during a {end - start:.2f} s C call"
