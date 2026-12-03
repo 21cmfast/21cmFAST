@@ -1,6 +1,14 @@
-#To find the version we need to find python and run setuptools-scm, while keeping the project() call first
+# The version comes from setuptools-scm, run within the project() call, which must come
+# first. Its command line, run in the source directory (where meson runs run_command()
+# for this file), reads [tool.setuptools_scm] in pyproject.toml, which get_version()
+# would ignore. So a source tree without git data, such as the output of git archive
+# or GitHub's source archive, gets its version from the directory name (21cmFAST-X.Y.Z)
+# or else the fallback version 0.0.0, as with the setuptools build; an sdist carries its
+# version in PKG-INFO. (setuptools-scm 8.1 finds the fallback only when run from the
+# source directory without --root or --config, so neither is passed.)
 project('21cmFAST', ['c', 'cpp'],
-   version : run_command(find_program('python'), '-c', 'from setuptools_scm import get_version; print(get_version())', check: true).stdout().strip(),
+   version : run_command(find_program('python3', 'python'), '-m', 'setuptools_scm',
+                         check: true).stdout().strip(),
    default_options : ['cpp_std=c++17'],
 )
 

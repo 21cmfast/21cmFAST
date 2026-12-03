@@ -111,7 +111,8 @@ setup = ["-Dbuildtype=release"]
 dist = ["--include-subprojects"]
 
 [tool.setuptools_scm]
-version_file = "src/py21cmfast/_version.py"
+# Read by meson.build through setuptools-scm's command line, which does not write a
+# version file: the installed package takes its version from its metadata.
 parentdir_prefix_version = "21cmFAST-"
 fallback_version = "0.0.0"
 
