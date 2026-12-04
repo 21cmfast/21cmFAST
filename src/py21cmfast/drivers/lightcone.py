@@ -23,6 +23,7 @@ from ..rsds import apply_rsds as _apply_rsds
 from ..rsds import include_dvdr_in_tau21 as _apply_dvdr_in_tau21
 from ..wrapper.inputs import InputParameters
 from ..wrapper.outputs import (
+    _DENSITY_LIKE_QUANTITIES,
     BrightnessTemp,
     EmissivityFields,
     HaloCatalog,
@@ -277,6 +278,17 @@ class LightCone:
 
         if apply_rsds:
             for q in lightconer.quantities:
+                # The brightness temperature is density-like only without the
+                # velocity-gradient correction; with it, it keeps its values in
+                # redshift space, and the Jacobian is clipped as in include_dvdr_in_tau21.
+                if q == "brightness_temp":
+                    density_like = not include_dvdr_in_tau21
+                    clip = (
+                        include_dvdr_in_tau21 and not inputs.astro_options.USE_TS_FLUCT
+                    )
+                else:
+                    density_like = q in _DENSITY_LIKE_QUANTITIES
+                    clip = False
                 field_with_rsds = _apply_rsds(
                     field=self.lightcones[q],
                     los_velocity=self.lightcones["los_velocity"],
@@ -284,6 +296,8 @@ class LightCone:
                     inputs=inputs,
                     periodic=False,
                     n_rsd_subcells=n_rsd_subcells,
+                    density_like=density_like,
+                    clip=clip,
                 )
 
                 self.lightcones[q + "_with_rsds"] = field_with_rsds
