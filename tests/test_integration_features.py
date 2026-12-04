@@ -96,24 +96,20 @@ def assert_quantity_close(
 
 
 def _record_mismatch(request, test, truth, inputs, abs_tol, rel_tol, name):
-    """Record a difference at the reporting tolerance for the summary and plots."""
-    # A dimension error is always fatal, independently of the numerical policy.
+    """Record numerical differences between valid spectra for the summary and plots."""
+    # Invalid spectra must fail before numerical differences become diagnostics.
     assert_physical_type(test, truth, name=name)
+    assert test.shape == truth.shape, f"{name}: reference shape mismatch"
+    assert np.all(np.isfinite(test)), f"{name}: nonfinite simulation values"
+    assert np.all(np.isfinite(truth)), f"{name}: nonfinite reference values"
     try:
         assert_quantity_close(
             test, truth, rtol=rel_tol, atol=abs_tol * truth.unit, name=name
         )
     except AssertionError as error:
-        if (
-            test.shape == truth.shape
-            and np.all(np.isfinite(test))
-            and np.all(np.isfinite(truth))
-        ):
-            stats = prd.failure_stats(
-                test.to_value(truth.unit), truth.value, inputs, abs_tol, rel_tol, name
-            )
-        else:
-            stats = None
+        stats = prd.failure_stats(
+            test.to_value(truth.unit), truth.value, inputs, abs_tol, rel_tol, name
+        )
         summary, message = (
             stats if stats is not None else (f"{name}: physical mismatch", str(error))
         )
