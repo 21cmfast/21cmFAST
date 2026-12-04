@@ -127,9 +127,15 @@ def _check_power_spectra(
     true_powers: dict[str, un.Quantity],
     k_values: np.ndarray,
 ) -> bool:
-    """Report power differences while rejecting incompatible dimensions."""
+    """Report power differences while validating dimensions, values, and bins."""
+    assert k_values.ndim == 1, "k: expected a one-dimensional wavenumber axis"
+    assert k_values.size > 0, "k: expected a nonempty wavenumber axis"
     reported = False
     for name, truth in sorted(true_powers.items()):
+        assert truth.shape == k_values.shape, (
+            f"{name}: reference power shape {truth.shape} "
+            f"does not match k shape {k_values.shape}"
+        )
         reported |= _record_mismatch(
             request, test_powers[name], truth, [k_values], 0, _POWER_REPORT_RTOL, name
         )
