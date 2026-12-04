@@ -48,6 +48,29 @@ logger = logging.getLogger(__name__)
 
 _ALL_OUTPUT_STRUCTS = {}
 
+# Output fields that are density-like (an amount per unit volume), whose sum along the
+# line-of-sight is conserved when redshift-space distortions are applied (see
+# py21cmfast.rsds.apply_rsds). Other fields are treated as scalars that keep their
+# values in redshift space. The brightness temperature is density-like only without
+# velocity-gradient corrections, so the RSD drivers handle it separately.
+# Note: "density" is the density contrast, for which the Kaiser effect is not yet
+# recovered correctly (this requires shifting 1 + density).
+_DENSITY_LIKE_QUANTITIES = frozenset(
+    {
+        "density",
+        "tau_21",
+        "n_ion",
+        "halo_number",
+        "halo_mass_density",
+        "stellar_mass_density_acg",
+        "stellar_mass_density_mcg",
+        "sfrd_acg",
+        "sfrd_mcg",
+        "fesc_weighted_sfrd",
+        "xray_emissivity",
+    }
+)
+
 
 def _arrayfield(optional: bool = False, **kw):
     if optional:

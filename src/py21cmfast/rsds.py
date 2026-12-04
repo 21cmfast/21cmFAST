@@ -56,6 +56,71 @@ def include_dvdr_in_tau21(
             "brightness_temp must be an array with the same shape as los_velocity"
         )
 
+    # Without spin temperature, clipping is required so the brightness temperature won't
+    # diverge when the gradient term goes to small values
+    gradient_component = gradient_term(
+        los_velocity=los_velocity,
+        redshifts=redshifts,
+        inputs=inputs,
+        periodic=periodic,
+        clip=not inputs.astro_options.USE_TS_FLUCT,
+    )
+
+    if not inputs.astro_options.USE_TS_FLUCT:
+        # If we don't have spin temperature, we also assume tau_21 << 1 and make the Taylor approximation.
+        tb_with_dvdr = brightness_temp / gradient_component
+    else:
+        # We have the spin temperature, and we do *not* make the Taylor approximation
+        tb_no_rsds = brightness_temp.copy()
+        tau_21 = np.float64(tau_21)
+        with np.errstate(
+            divide="ignore", invalid="ignore"
+        ):  # Don't show division by 0 warnings
+            gradient_factor = (1.0 - np.exp(-tau_21 / gradient_component)) / (
+                1.0 - (np.exp(-tau_21))
+            )
+        # It doesn't really matter what the rsd_factor is when tau_21=0 because the brightness temperature is zero by definition
+        gradient_factor = np.float32(np.where(tau_21 < 1e-10, 1.0, gradient_factor))
+        tb_with_dvdr = tb_no_rsds * gradient_factor
+
+    return tb_with_dvdr
+
+
+def gradient_term(
+    los_velocity: np.ndarray,
+    redshifts: np.ndarray | float,
+    inputs: InputParameters,
+    periodic: bool,
+    clip: bool,
+) -> np.ndarray:
+    """Compute the velocity-gradient term g = |1 + H^-1 dv/dr| along the line-of-sight.
+
+    This term enters the 21cm optical depth (see :func:`include_dvdr_in_tau21`) and is
+    also the Jacobian of the mapping from real space to redshift space
+    (see :func:`apply_rsds`).
+
+    Parameters
+    ----------
+    los_velocity
+        Line-of-sight velocities for each cell, in Mpc/second. The line-of-sight is
+        the last axis.
+    redshifts
+        An array of the redshifts along the los. Can also be a float (could be useful for coeval boxes)
+    inputs
+        The input parameters corresponding to the box.
+    periodic
+        Whether to assume periodic boundary conditions along the line-of-sight. If
+        True, the gradient is computed with FFTs, and ``los_velocity`` must be a cubic
+        box of side ``inputs.simulation_options.HII_DIM``.
+    clip
+        Whether to clip H^-1 dv/dr to the range [-MAX_DVDR, MAX_DVDR], where MAX_DVDR
+        is ``inputs.astro_params.MAX_DVDR``.
+
+    Returns
+    -------
+    gradient_component
+        A dimensionless array of g, with the same shape as ``los_velocity``.
+    """
     N = inputs.simulation_options.HII_DIM
 
     dx_los = inputs.simulation_options.BOX_LEN / N  # Mpc
@@ -78,29 +143,11 @@ def include_dvdr_in_tau21(
 
     H = inputs.cosmo_params.cosmo.H(redshifts)
 
-    if not inputs.astro_options.USE_TS_FLUCT:
-        # If we don't have spin temperature, we also assume tau_21 << 1 and make the Taylor approximation.
-        # Clipping is required so the brightness temperature won't diverge when the gradient term goes to small values
+    if clip:
         max_v_deriv = inputs.astro_params.MAX_DVDR * H
-        dvdx = np.clip(vel_gradient, -max_v_deriv, max_v_deriv)
-        gradient_component = np.abs(1.0 + dvdx / H)
-        tb_with_dvdr = brightness_temp / gradient_component.value
-    else:
-        # We have the spin temperature, and we do *not* make the Taylor approximation
-        tb_no_rsds = brightness_temp.copy()
-        tau_21 = np.float64(tau_21)
-        gradient_component = np.float64(np.abs(1.0 + vel_gradient / H))
-        with np.errstate(
-            divide="ignore", invalid="ignore"
-        ):  # Don't show division by 0 warnings
-            gradient_factor = (1.0 - np.exp(-tau_21 / gradient_component)) / (
-                1.0 - (np.exp(-tau_21))
-            )
-        # It doesn't really matter what the rsd_factor is when tau_21=0 because the brightness temperature is zero by definition
-        gradient_factor = np.float32(np.where(tau_21 < 1e-10, 1.0, gradient_factor))
-        tb_with_dvdr = tb_no_rsds * gradient_factor.value
+        vel_gradient = np.clip(vel_gradient, -max_v_deriv, max_v_deriv)
 
-    return tb_with_dvdr
+    return np.abs(1.0 + vel_gradient / H).to_value(units.dimensionless_unscaled)
 
 
 def apply_rsds(
@@ -110,11 +157,26 @@ def apply_rsds(
     inputs: InputParameters,
     periodic: bool,
     n_rsd_subcells: int = 4,
+    density_like: bool = True,
+    clip: bool = False,
 ) -> np.ndarray:
     """Apply redshift-space distortions to a field.
 
     Notes
     -----
+    The cells are moved with :func:`rsds_shift`, which conserves the sum of the field
+    along the line-of-sight. This is correct for density-like fields (an amount per
+    unit volume, e.g. the brightness temperature without velocity-gradient
+    corrections, or the density): where the flow stretches a region in redshift space,
+    the same amount is spread over more cells.
+
+    Fields that are not density-like (scalars, e.g. the neutral fraction, temperatures,
+    or the brightness temperature after :func:`include_dvdr_in_tau21`) should keep their
+    values when mapped to redshift space. For these, set ``density_like=False``: the
+    field is then multiplied by the Jacobian of the real-to-redshift-space mapping,
+    g = |1 + H^-1 dv/dr| (see :func:`gradient_term`), before it is shifted. In that
+    case the sum along the line-of-sight is no longer conserved.
+
     To ensure that we cover all the slices in the field after the velocities have
     been applied, we extrapolate the densities and velocities on either end by the
     maximum velocity offset in the field.
@@ -137,6 +199,17 @@ def apply_rsds(
         Whether to assume periodic boundary conditions along the line-of-sight.
     n_rsd_subcells: int, optional
         The number of subcells into which each cell is divided when redshift space distortions are applied. Default is 4.
+    density_like: bool, optional
+        Whether the field is density-like (an amount per unit volume), in which case
+        its sum along the line-of-sight is conserved. If False, the field is multiplied
+        by the Jacobian g = |1 + H^-1 dv/dr| before it is shifted, so that it keeps its
+        values when mapped to redshift space. Default is True.
+    clip: bool, optional
+        Whether to clip H^-1 dv/dr to [-MAX_DVDR, MAX_DVDR] when computing the
+        Jacobian. Only used if ``density_like=False``. Set it to match the clipping
+        used in :func:`include_dvdr_in_tau21` (i.e. True if
+        ``inputs.astro_options.USE_TS_FLUCT`` is False) when the field is the
+        brightness temperature with velocity-gradient corrections. Default is False.
 
     Returns
     -------
@@ -147,6 +220,19 @@ def apply_rsds(
         raise ValueError(
             "Redshifts must be a float or array with the same size as number of LoS slices"
         )
+
+    # Apply the Jacobian of the real-to-redshift-space mapping to non-density-like
+    # quantities, so that they keep their values after the (sum-conserving) shift.
+    # The field keeps its dtype (the Jacobian is computed in double precision).
+    if not density_like:
+        jacobian = gradient_term(
+            los_velocity=los_velocity,
+            redshifts=redshifts,
+            inputs=inputs,
+            periodic=periodic,
+            clip=clip,
+        )
+        field = (field * jacobian).astype(field.dtype, copy=False)
 
     H = inputs.cosmo_params.cosmo.H(redshifts)
     los_displacement = los_velocity * units.Mpc / units.s / H
