@@ -13,6 +13,70 @@ from .wrapper.classy_interface import compute_rms
 from .wrapper.inputs import InputParameters
 
 
+def gradient_term(
+    los_velocity: np.ndarray,
+    redshifts: np.ndarray | float,
+    inputs: InputParameters,
+    periodic: bool,
+    clip: bool,
+) -> np.ndarray:
+    """Compute the velocity-gradient term g = |1 + H^-1 dv/dr| along the line-of-sight.
+
+    This term enters the 21cm optical depth (see :func:`include_dvdr_in_tau21`) and is
+    also the Jacobian of the mapping from real space to redshift space
+    (see :func:`apply_rsds`).
+
+    Parameters
+    ----------
+    los_velocity
+        Line-of-sight velocities for each cell, in Mpc/second. The line-of-sight is
+        the last axis.
+    redshifts
+        An array of the redshifts along the los. Can also be a float (could be useful for coeval boxes)
+    inputs
+        The input parameters corresponding to the box.
+    periodic
+        Whether to assume periodic boundary conditions along the line-of-sight. If
+        True, the gradient is computed with FFTs, and ``los_velocity`` must be a cubic
+        box of side ``inputs.simulation_options.HII_DIM``.
+    clip
+        Whether to clip H^-1 dv/dr to the range [-MAX_DVDR, MAX_DVDR], where MAX_DVDR
+        is ``inputs.astro_params.MAX_DVDR``.
+
+    Returns
+    -------
+    gradient_component
+        A dimensionless array of g, with the same shape as ``los_velocity``.
+    """
+    N = inputs.simulation_options.HII_DIM
+
+    dx_los = inputs.simulation_options.BOX_LEN / N  # Mpc
+    # TODO: currently the gradient is applied w.r.t to the z-axis, even if the user specified a different los-axis. Needs to make it more flexible in the future
+    if periodic:
+        k_real = fft.rfftfreq(N, dx_los) * 2.0 * np.pi
+        k_complex = fft.fftfreq(N, dx_los) * 2.0 * np.pi
+        k_vector = np.stack(np.meshgrid(k_complex, k_complex, k_real, indexing="ij"))
+        vel_gradient = (
+            fft.irfftn(1j * k_vector[-1] * fft.rfftn(los_velocity), s=(N, N, N))
+            / units.s
+        )
+    else:
+        vel_gradient = np.gradient(
+            los_velocity * units.Mpc / units.s,
+            dx_los * units.Mpc,
+            axis=-1,
+            edge_order=2,
+        )
+
+    H = inputs.cosmo_params.cosmo.H(redshifts)
+
+    if clip:
+        max_v_deriv = inputs.astro_params.MAX_DVDR * H
+        vel_gradient = np.clip(vel_gradient, -max_v_deriv, max_v_deriv)
+
+    return np.abs(1.0 + vel_gradient / H).to_value(units.dimensionless_unscaled)
+
+
 def include_dvdr_in_tau21(
     brightness_temp: np.ndarray,
     los_velocity: np.ndarray,
@@ -84,70 +148,6 @@ def include_dvdr_in_tau21(
         tb_with_dvdr = tb_no_rsds * gradient_factor
 
     return tb_with_dvdr
-
-
-def gradient_term(
-    los_velocity: np.ndarray,
-    redshifts: np.ndarray | float,
-    inputs: InputParameters,
-    periodic: bool,
-    clip: bool,
-) -> np.ndarray:
-    """Compute the velocity-gradient term g = |1 + H^-1 dv/dr| along the line-of-sight.
-
-    This term enters the 21cm optical depth (see :func:`include_dvdr_in_tau21`) and is
-    also the Jacobian of the mapping from real space to redshift space
-    (see :func:`apply_rsds`).
-
-    Parameters
-    ----------
-    los_velocity
-        Line-of-sight velocities for each cell, in Mpc/second. The line-of-sight is
-        the last axis.
-    redshifts
-        An array of the redshifts along the los. Can also be a float (could be useful for coeval boxes)
-    inputs
-        The input parameters corresponding to the box.
-    periodic
-        Whether to assume periodic boundary conditions along the line-of-sight. If
-        True, the gradient is computed with FFTs, and ``los_velocity`` must be a cubic
-        box of side ``inputs.simulation_options.HII_DIM``.
-    clip
-        Whether to clip H^-1 dv/dr to the range [-MAX_DVDR, MAX_DVDR], where MAX_DVDR
-        is ``inputs.astro_params.MAX_DVDR``.
-
-    Returns
-    -------
-    gradient_component
-        A dimensionless array of g, with the same shape as ``los_velocity``.
-    """
-    N = inputs.simulation_options.HII_DIM
-
-    dx_los = inputs.simulation_options.BOX_LEN / N  # Mpc
-    # TODO: currently the gradient is applied w.r.t to the z-axis, even if the user specified a different los-axis. Needs to make it more flexible in the future
-    if periodic:
-        k_real = fft.rfftfreq(N, dx_los) * 2.0 * np.pi
-        k_complex = fft.fftfreq(N, dx_los) * 2.0 * np.pi
-        k_vector = np.stack(np.meshgrid(k_complex, k_complex, k_real, indexing="ij"))
-        vel_gradient = (
-            fft.irfftn(1j * k_vector[-1] * fft.rfftn(los_velocity), s=(N, N, N))
-            / units.s
-        )
-    else:
-        vel_gradient = np.gradient(
-            los_velocity * units.Mpc / units.s,
-            dx_los * units.Mpc,
-            axis=-1,
-            edge_order=2,
-        )
-
-    H = inputs.cosmo_params.cosmo.H(redshifts)
-
-    if clip:
-        max_v_deriv = inputs.astro_params.MAX_DVDR * H
-        vel_gradient = np.clip(vel_gradient, -max_v_deriv, max_v_deriv)
-
-    return np.abs(1.0 + vel_gradient / H).to_value(units.dimensionless_unscaled)
 
 
 def apply_rsds(
