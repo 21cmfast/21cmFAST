@@ -37,8 +37,7 @@ def gradient_term(
         The input parameters corresponding to the box.
     periodic
         Whether to assume periodic boundary conditions along the line-of-sight. If
-        True, the gradient is computed with FFTs, and ``los_velocity`` must be a cubic
-        box of side ``inputs.simulation_options.HII_DIM``.
+        True, the gradient is computed with FFTs along the line-of-sight.
     clip
         Whether to clip H^-1 dv/dr to the range [-MAX_DVDR, MAX_DVDR], where MAX_DVDR
         is ``inputs.astro_params.MAX_DVDR``.
@@ -48,16 +47,15 @@ def gradient_term(
     gradient_component
         A dimensionless array of g, with the same shape as ``los_velocity``.
     """
-    N = inputs.simulation_options.HII_DIM
-
-    dx_los = inputs.simulation_options.BOX_LEN / N  # Mpc
+    dx_los = inputs.simulation_options.cell_size.to_value(units.Mpc)
     # TODO: currently the gradient is applied w.r.t to the z-axis, even if the user specified a different los-axis. Needs to make it more flexible in the future
     if periodic:
-        k_real = fft.rfftfreq(N, dx_los) * 2.0 * np.pi
-        k_complex = fft.fftfreq(N, dx_los) * 2.0 * np.pi
-        k_vector = np.stack(np.meshgrid(k_complex, k_complex, k_real, indexing="ij"))
+        # A 1D FFT along the line-of-sight, so the transverse shape does not matter
+        # and the line-of-sight may be longer than HII_DIM (NON_CUBIC_FACTOR != 1)
+        n_los = los_velocity.shape[-1]
+        k_los = fft.rfftfreq(n_los, dx_los) * 2.0 * np.pi
         vel_gradient = (
-            fft.irfftn(1j * k_vector[-1] * fft.rfftn(los_velocity), s=(N, N, N))
+            fft.irfft(1j * k_los * fft.rfft(los_velocity, axis=-1), n=n_los, axis=-1)
             / units.s
         )
     else:
@@ -223,7 +221,8 @@ def apply_rsds(
 
     # Apply the Jacobian of the real-to-redshift-space mapping to non-density-like
     # quantities, so that they keep their values after the (sum-conserving) shift.
-    # The field keeps its dtype (the Jacobian is computed in double precision).
+    # Floating-point fields keep their precision (the Jacobian is computed in double
+    # precision), while integer fields are promoted to floats to avoid truncation.
     if not density_like:
         jacobian = gradient_term(
             los_velocity=los_velocity,
@@ -232,7 +231,9 @@ def apply_rsds(
             periodic=periodic,
             clip=clip,
         )
-        field = (field * jacobian).astype(field.dtype, copy=False)
+        field = (field * jacobian).astype(
+            np.result_type(field.dtype, np.float32), copy=False
+        )
 
     H = inputs.cosmo_params.cosmo.H(redshifts)
     los_displacement = los_velocity * units.Mpc / units.s / H
