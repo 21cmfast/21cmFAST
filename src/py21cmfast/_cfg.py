@@ -10,9 +10,10 @@ from typing import ClassVar
 import deprecation
 import yaml as pyyaml
 
+import py21cmfast.c_21cmfast as lib
+
 from . import yaml
 from ._data import _DATA_PATH
-from .c_21cmfast import ffi, lib
 from .wrapper.structs import StructInstanceWrapper
 
 
@@ -39,11 +40,6 @@ class Config(dict):
         "EXTRA_HALOBOX_FIELDS": "EXTRA_EMISSIVITY_FIELDS",
     }
 
-    # The C config_settings struct is process-global, but string values are stored in
-    # char buffers allocated by cffi. Keep the most recent buffer for each key alive
-    # here, so the struct never points at memory freed with a collected instance.
-    _c_string_buffers: ClassVar[dict] = {}
-
     def __init__(self, *args, file_name: str | Path | None = None, **kwargs):
         if args:
             args = (self._translate_deprecated(dict(args[0])), *args[1:])
@@ -52,7 +48,7 @@ class Config(dict):
         super().__init__(*args, **kwargs)
         self.file_name = file_name
         # keep the config settings from the C library here
-        self._c_config_settings = StructInstanceWrapper(lib.config_settings, ffi)
+        self._c_config_settings = StructInstanceWrapper(lib.get_config_settings())
 
         for k, v in self._defaults.items():
             if k not in self:
@@ -82,13 +78,9 @@ class Config(dict):
 
     def _pass_to_backend(self, key, value):
         """Set the value in the backend."""
-        # we should possibly do a typemap for the ffi
-        if isinstance(value, Path | str):
-            buffer = ffi.new("char[]", str(value).encode())
-            Config._c_string_buffers[key] = buffer
-            setattr(self._c_config_settings, key, buffer)
-        else:
-            setattr(self._c_config_settings, key, value)
+        if isinstance(value, Path):
+            value = str(value)
+        setattr(self._c_config_settings, key, value)
 
     @contextlib.contextmanager
     def use(self, **kwargs):

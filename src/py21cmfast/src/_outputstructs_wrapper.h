@@ -1,6 +1,5 @@
-/*We need to explicitly define the types used by the warpper using ffi.cdef()
-    However, that function does not take directives, so we separate the types here
-*/
+/* The output structure types, included only from OutputStructs.h (kept separate from the CFFI
+   build, which could not read directives in it). */
 // WARNING: DO NOT #include THIS FILE IN THE C CODE EXCEPT FOR IN OutputStructs.h
 
 typedef struct InitialConditions {

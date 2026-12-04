@@ -3,9 +3,9 @@
 import matplotlib as mpl
 import mpmath
 import numpy as np
+import py21cmfast.c_21cmfast as lib
 import pytest
 from matplotlib.colors import Normalize
-from py21cmfast.c_21cmfast import ffi, lib
 from scipy.stats import binned_statistic as binstat
 
 from py21cmfast import InputParameters
@@ -35,12 +35,12 @@ def call_test_filter(
     output_box = np.zeros((inputs.simulation_options.HII_DIM,) * 3, dtype="f8")
 
     lib.test_filter(
-        ffi.cast("float *", input_box.ctypes.data),
+        input_box,
         R,
         R_param,
         R_star,
         filter_flag,
-        ffi.cast("double *", output_box.ctypes.data),
+        output_box,
     )
     return output_box
 
@@ -121,11 +121,11 @@ def test_filters(filter_flag, R, plt):
     input_box_centre[up.HII_DIM // 2, up.HII_DIM // 2, up.HII_DIM // 2] = 1.0
     # use MFP=20 for the exp filter, use a 4 cell shell for the annular filter
     if filter_flag == 3:
-        R_param = 20
+        R_param = 20.0
     elif filter_flag == 4:
         R_param = R + 4 * (up.BOX_LEN / up.HII_DIM)
     else:
-        R_param = 0
+        R_param = 0.0
 
     output_box_centre = call_test_filter(
         inputs=inputs,
@@ -325,7 +325,7 @@ def filter_plot(
 
 @pytest.mark.parametrize("R_inner", R_PARAM_LIST)
 @pytest.mark.parametrize("n", [2, 4, 6, 8])
-@pytest.mark.parametrize("R_star", [0, 1e-3, 5, 10, 20])
+@pytest.mark.parametrize("R_star", [0, 1e-7, 5, 10, 20])
 def test_MS_filter(R_inner, n, R_star):
     """Test the multiple scattering filter."""
     opts = prd.get_all_options_struct(redshift=10.0)
@@ -334,7 +334,8 @@ def test_MS_filter(R_inner, n, R_star):
 
     # testing a random input box
     rng = np.random.default_rng(12345)
-    input_box = rng.random((up.HII_DIM,) * 3)
+    # The C filter reads its input as float32.
+    input_box = rng.random((up.HII_DIM,) * 3, dtype=np.float32)
     output_box_SL = np.zeros((up.HII_DIM,) * 3, dtype="f8")
     output_box_MS = np.zeros((up.HII_DIM,) * 3, dtype="f8")
 
@@ -358,8 +359,12 @@ def test_MS_filter(R_inner, n, R_star):
         filter_flag=5,
     )
 
+    assert np.all(np.isfinite(output_box_SL))
+    assert np.all(np.isfinite(output_box_MS))
     if R_star < 1:
         # Test that MS filter returns the same output as the SL filter in the SL limit (R_star -> 0).
+        # The MS window approaches the SL one slowly: R_star = 1e-3 is not yet the limit for
+        # R_inner of a few Mpc, 1e-7 is.
         np.testing.assert_allclose(output_box_SL, output_box_MS, atol=1e-4)
     else:
         # Test that the SL and MS filters yield different outputs if R_star is not too small

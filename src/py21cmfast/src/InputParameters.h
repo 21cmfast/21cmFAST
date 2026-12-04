@@ -2,8 +2,12 @@
 #define _PARAMSTRUCTURES_H
 
 #include <stdbool.h>
-// since ffi.cdef() cannot include directives, we store the types and globals in another file
-//   Since it is unguarded, make sure to ONLY include this file from here
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+// The types and globals are in a separate file (kept from the CFFI build, which could not read
+//   directives in it). It is unguarded, so include it ONLY from here.
 #include "_inputparams_wrapper.h"
 
 /* Enum-style option values from src/py21cmfast/wrapper/inputs.py */
@@ -99,5 +103,9 @@ void Broadcast_struct_global_all(SimulationOptions *simulation_options,
                                  CosmoTables *cosmo_tables);
 void Broadcast_struct_global_noastro(SimulationOptions *simulation_options,
                                      MatterOptions *matter_options, CosmoParams *cosmo_params);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
