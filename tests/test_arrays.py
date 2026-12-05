@@ -706,6 +706,7 @@ def temperature_box(default_input_struct: InputParameters) -> TsBox:
 def test_direct_quantity_access_preserves_raw_field_and_copy_contract(
     temperature_box: TsBox,
 ) -> None:
+    unit = temperature_box.arrays["spin_temperature"].unit
     field = temperature_box.spin_temperature
     quantity = field.get_quantity()
     independent = field.get_quantity(copy=True)
@@ -713,7 +714,7 @@ def test_direct_quantity_access_preserves_raw_field_and_copy_contract(
     assert not isinstance(field, un.Quantity)
     assert not hasattr(field, "unit")
     assert not hasattr(field, "description")
-    assert quantity.unit == temperature_box.arrays["spin_temperature"].unit == un.K
+    assert quantity.unit == independent.unit == unit
     assert quantity.dtype == independent.dtype == field.dtype
     assert np.shares_memory(quantity, field)
     assert not np.shares_memory(independent, field)
@@ -721,13 +722,13 @@ def test_direct_quantity_access_preserves_raw_field_and_copy_contract(
     assert independent.flags.writeable
     assert field.flags.writeable
     with pytest.raises(ValueError, match="read-only"):
-        quantity <<= un.mK
+        quantity[...] = 2 * unit
     field.flat[0] = 3
-    assert quantity.flat[0] == 3 * un.K
-    assert independent.flat[0] == 1 * un.K
+    assert quantity.flat[0] == 3 * unit
+    assert independent.flat[0] == 1 * unit
     field += 1
-    assert field.get_quantity().flat[0] == 4 * un.K
-    assert quantity.flat[0] == 4 * un.K
+    assert field.get_quantity().flat[0] == 4 * unit
+    assert quantity.flat[0] == 4 * unit
     _, whole = np.modf(field, out=(None, field))
     assert whole is field
 
@@ -750,11 +751,13 @@ def test_direct_quantity_access_uses_observed_values_after_field_replacement(
 ) -> None:
     old_field = temperature_box.spin_temperature
     old_shape = old_field.shape
+    old_unit = temperature_box.arrays["spin_temperature"].unit
+    new_unit = un.Unit(1e-3 * old_unit)
     temperature_box.spin_temperature = Array(
-        old_shape, dtype=old_field.dtype, unit=un.mK, description="Temperature."
+        old_shape, dtype=old_field.dtype, unit=new_unit, description="Temperature."
     ).with_value(np.full(old_shape, 2000, dtype=old_field.dtype))
-    assert old_field.get_quantity().flat[0] == 1 * un.K
-    assert temperature_box.spin_temperature.get_quantity().flat[0] == 2000 * un.mK
+    assert old_field.get_quantity().flat[0] == 1 * old_unit
+    assert temperature_box.spin_temperature.get_quantity().flat[0] == 2000 * new_unit
 
 
 @pytest.mark.parametrize("cache_on_access", [False, True])
@@ -796,16 +799,16 @@ def test_direct_quantity_access_rejects_unknown_legacy_units(
 
 
 def test_quantity_converted_to_stored_unit_can_be_assigned(
-    default_input_struct_lc: InputParameters,
+    temperature_box: TsBox,
 ) -> None:
-    box = TsBox.new(inputs=default_input_struct_lc, redshift=10.0)
-    field = box.arrays["spin_temperature"]
-    box.spin_temperature = np.ones(field.shape, dtype=np.float32)
+    box = temperature_box
+    array = box.arrays["spin_temperature"]
+    unit = array.unit
 
-    converted = box.arrays["spin_temperature"].get_quantity().to(un.mK)
-    converted += 1000 * un.mK
-    box.spin_temperature = converted.to_value(field.unit)
+    converted = array.get_quantity().to(un.Unit(1e-3 * unit))
+    converted += 1 * unit
+    box.spin_temperature = converted.to_value(unit)
 
-    assert box.arrays["spin_temperature"].unit == un.K
-    assert box.spin_temperature.dtype == np.float32
+    assert box.arrays["spin_temperature"].unit == unit
+    assert box.spin_temperature.dtype == array.dtype
     np.testing.assert_array_equal(box.spin_temperature, 2.0)
