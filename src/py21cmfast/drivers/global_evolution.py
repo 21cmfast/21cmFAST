@@ -11,7 +11,6 @@ import numpy as np
 from .. import __version__
 from ..io import h5
 from ..io.caching import CacheConfig
-from ..wrapper.arrays import Array
 from ..wrapper.inputs import InputParameters
 from ..wrapper.outputs import (
     BrightnessTemp,
@@ -131,7 +130,7 @@ def compute_global_reionization_at_z(
         setattr(
             box,
             name,
-            Array(shape=shape, dtype=np.float32)
+            attrs.evolve(box.arrays[name], shape=shape)
             .initialize()
             .with_value(val=val * np.ones(shape)),
         )
@@ -348,6 +347,7 @@ def run_global_evolution(
         "LOWRES_CELL_SIZE_MPC": None,  # we set below to be equal to BOX_LEN since we have only one cell
         "DIM": 1,  # we need only one cell
         "HII_DIM": 1,  # we need only one cell
+        "NON_CUBIC_FACTOR": 1,  # keep the line of sight to one cell too
         "BOX_LEN": 1e6,  # we need a huge box/cell in order to simulate the global evolution
         "SOURCE_MODEL": source_model,
         "PERTURB_ALGORITHM": "LINEAR",  # no need to do 2LPT

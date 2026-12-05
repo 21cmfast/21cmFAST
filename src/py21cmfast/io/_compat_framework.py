@@ -228,11 +228,17 @@ class RawInputs:
 
 @attrs.define(frozen=True)
 class ArrayOnDisk:
-    """A pointer to an array in a file (that hasn't been read into memory)."""
+    """An unread array and its optional metadata from a cache dataset.
+
+    Missing metadata is retained here so the reader can apply the compatibility
+    policy before constructing an Array. An empty unit string is dimensionless.
+    """
 
     backend: H5Backend
     shape: tuple[int, ...] = attrs.field(converter=tuple)
     dtype: np.dtype = attrs.field(converter=np.dtype)
+    unit: str | bytes | None = None
+    description: str | bytes | None = None
 
 
 #: The source of an array in a raw output struct: either a pointer to an array in a
@@ -294,6 +300,20 @@ class FormatChange:
 
     def upgrade_output_struct(self, struct: RawOutputStruct) -> None:
         """Upgrade a raw output struct (in-place)."""
+
+
+@attrs.define(frozen=True)
+class AddArrayMetadata(FormatChange):
+    """Array datasets gained unit and description attributes.
+
+    The reader recovers missing attributes from the converted field declarations,
+    after the other format changes have been applied.
+    """
+
+    @property
+    def description(self) -> str:
+        """A human-readable description of the change."""
+        return "Array datasets store their unit and description as attributes"
 
 
 @attrs.define(frozen=True)

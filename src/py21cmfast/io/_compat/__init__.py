@@ -51,6 +51,7 @@ from packaging.version import Version
 
 from .. import _compat_framework
 from .._compat_framework import (
+    AddArrayMetadata,
     ConvertOutputStruct,
     FormatRelease,
     RawInputs,
@@ -61,7 +62,7 @@ from .._compat_framework import (
     UnconvertibleOutputStruct,
     parse_version,
 )
-from . import _v4_0_v4_1, _v4_1_v4_2, _v4_2_v4_3
+from . import _v4_0_v4_1, _v4_1_v4_2, _v4_2_v4_3, _v4_3_v4_4
 
 #: The history of changes to the format of 21cmFAST's output files, since the oldest
 #: supported version, in the order in which they were made.
@@ -69,6 +70,7 @@ FORMAT_HISTORY: tuple[FormatRelease, ...] = (
     _v4_0_v4_1.RELEASE,
     _v4_1_v4_2.RELEASE,
     _v4_2_v4_3.RELEASE,
+    _v4_3_v4_4.RELEASE,
 )
 
 
@@ -81,6 +83,58 @@ def releases_since(version: str | Version) -> list[FormatRelease]:
 def needs_upgrade(version: str | Version) -> bool:
     """Whether a file written by a given version needs to be upgraded."""
     return bool(releases_since(version))
+
+
+def restore_array_metadata(
+    source: _compat_framework.ArrayOnDisk,
+    version: str | Version,
+    *,
+    unit: str,
+    description: str,
+) -> tuple[str, str]:
+    """Recover metadata omitted before its recorded format change.
+
+    Parameters
+    ----------
+    source
+        Dataset pointer, including any explicitly stored metadata.
+    version
+        Version that wrote the cache file.
+    unit, description
+        Metadata declared for this field after the file's format conversions.
+
+    Returns
+    -------
+    tuple of str
+        Stored metadata, with missing legacy attributes filled from the declaration.
+
+    Notes
+    -----
+    Missing attributes are recovered only when the array-metadata format change
+    applies to this file. Other legacy format changes do not permit missing
+    metadata. Version support is checked by the reader before this function runs.
+    Unversioned pickles cannot recover unknown units through this format history.
+    """
+    version = parse_version(version)
+    predates_metadata = any(
+        isinstance(change, AddArrayMetadata)
+        for release in releases_since(version)
+        for change in release.changes
+    )
+    if (source.unit is None or source.description is None) and not predates_metadata:
+        raise ValueError(
+            f"Array {source.backend.dataset} is missing unit or description "
+            f"metadata in a v{version} cache file."
+        )
+    unit = source.unit if source.unit is not None else unit
+    description = source.description if source.description is not None else description
+    if isinstance(unit, bytes):
+        unit = unit.decode("utf-8")
+    if isinstance(description, bytes):
+        description = description.decode("utf-8")
+    if not isinstance(unit, str) or not isinstance(description, str):
+        raise TypeError(f"Invalid array metadata for {source.backend.dataset}.")
+    return unit, description
 
 
 def is_legacy(version: str | Version) -> bool:
