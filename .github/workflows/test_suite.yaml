@@ -20,7 +20,8 @@ jobs:
       PYTHON: ${{ matrix.python-version }}
       OS: ${{ matrix.os }}
       CC: ${{ matrix.compiler }}
-      # The C++ compiler must come from the same family as CC (see docs/installation.rst).
+      # clang needs clang++. With gcc we ask for g++, which on macOS is Apple's clang++:
+      # the build allows that pair (see docs/installation.rst).
       CXX: ${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }}
     name: Test Suite
     runs-on: ${{ matrix.os }}
@@ -74,13 +75,6 @@ jobs:
       - name: Install Non-Python Dependencies
         run: |
           conda install pip fftw gsl numba compilers pkg-config
-
-      - name: Install g++ for gcc on macOS
-        # On macOS conda's compilers package supplies gcc without g++, so g++ would be
-        # Apple's clang, and the build refuses a C and a C++ compiler of different families.
-        if: runner.os == 'macOS' && matrix.compiler == 'gcc'
-        run: |
-          conda install gxx
 
       - name: Install OpenMP for clang on Linux
         if: matrix.os == 'ubuntu-latest' && matrix.compiler == 'clang'

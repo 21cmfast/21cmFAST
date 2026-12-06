@@ -131,10 +131,12 @@ the C++ compiler at the system default (``g++`` on most Linux systems), and the 
 then stops with a message saying so, because a mixed pair would put two different
 OpenMP runtimes into one module.
 
-On MacOS, conda's ``compilers`` package provides ``gcc`` without ``g++``, so ``g++`` there
-is Apple's ``clang``. To build with ``gcc`` in a conda environment on MacOS, install
-``gxx`` from conda-forge as well (``conda install -c conda-forge gxx``), or use the
-environment's own ``clang`` and ``clang++``.
+The opposite pair, ``gcc`` with ``clang++``, is allowed, with a warning: ``clang++`` links
+an OpenMP runtime that also serves code compiled by ``gcc``. It is the pair that
+``CC=gcc`` gives in a conda environment on MacOS, where conda's ``compilers`` package
+provides ``gcc`` but ``g++`` is Apple's ``clang``. Do not install conda's ``gxx`` there to
+make the pair match: in our CI the module then built, but Python crashed when the
+binding raised an error.
 
 ``21cmFAST`` looks for GSL and FFTW with ``pkg-config`` (``PKG_CONFIG_PATH`` can point it
 at other installations). To give their locations explicitly instead, use

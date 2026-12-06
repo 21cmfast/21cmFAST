@@ -18,20 +18,29 @@ project('21cmFAST', ['c', 'cpp'],
 )
 
 # The C code and the C++ binding (_wrapper.cpp) are linked into one module by the C++
-# compiler, and the C code uses OpenMP. Compilers of different families bring different
-# OpenMP runtimes (GNU's libgomp, LLVM's libomp), so a mixed pair builds a module that
-# fails at import with undefined symbols such as __kmpc_for_static_init_8. Meson takes
-# the C++ compiler from CXX (default c++), never from CC, so CC=clang alone gives clang
-# and g++ on most Linux systems: stop here with a clear message instead.
+# compiler, and the C code uses OpenMP. Code compiled by clang calls LLVM's OpenMP runtime
+# (libomp), which g++ does not link, so clang with g++ builds a module that fails at
+# import with undefined symbols such as __kmpc_for_static_init_8. Meson takes the C++
+# compiler from CXX (default c++), never from CC, so CC=clang alone gives clang and g++
+# on most Linux systems: stop here with a clear message instead.
+# The opposite pair, gcc with clang++, is allowed with a warning: the runtime that
+# clang++ links also serves code compiled by gcc. It is the pair that CC=gcc gives in a
+# conda environment on macOS, where conda supplies gcc but g++ is Apple's clang.
 cc = meson.get_compiler('c')
 cxx = meson.get_compiler('cpp')
 if cc.get_id() != cxx.get_id()
-  error('The C compiler is ' + cc.get_id() + ' ' + cc.version() + ' but the C++ compiler is '
-        + cxx.get_id() + ' ' + cxx.version() + '. 21cmFAST needs a C and a C++ compiler of '
-        + 'the same family: set CXX to match CC, for example CC=gcc CXX=g++ or '
-        + 'CC=clang CXX=clang++.')
-endif
-if cc.version() != cxx.version()
+  if cc.get_id() == 'gcc' and cxx.get_id() == 'clang'
+    warning('The C compiler is gcc ' + cc.version() + ' but the C++ compiler is clang '
+            + cxx.version() + '. This pair can work, because clang links an OpenMP runtime '
+            + 'that also serves code compiled by gcc. If the module fails to build or to '
+            + 'import, set CC and CXX to compilers of the same family.')
+  else
+    error('The C compiler is ' + cc.get_id() + ' ' + cc.version() + ' but the C++ compiler is '
+          + cxx.get_id() + ' ' + cxx.version() + '. 21cmFAST needs a C and a C++ compiler of '
+          + 'the same family: set CXX to match CC, for example CC=gcc CXX=g++ or '
+          + 'CC=clang CXX=clang++.')
+  endif
+elif cc.version() != cxx.version()
   warning('The C compiler (' + cc.get_id() + ' ' + cc.version() + ') and the C++ compiler ('
           + cxx.get_id() + ' ' + cxx.version() + ') are different versions. If the module '
           + 'fails to import, set CC and CXX to compilers of the same version.')
