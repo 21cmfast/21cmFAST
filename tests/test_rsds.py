@@ -1,11 +1,14 @@
 """Tests of the RSDS module."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 from astropy import units
 
 import py21cmfast as p21c
 from py21cmfast import InputParameters, run_coeval
+from py21cmfast.drivers.coeval import Coeval
 from py21cmfast.lightconers import AngularLightconer, RectilinearLightconer
 from py21cmfast.rsds import apply_rsds, include_dvdr_in_tau21, rsds_shift
 from py21cmfast.wrapper.classy_interface import run_classy
@@ -289,6 +292,92 @@ class TestComputeRSDs:
         )
 
         np.testing.assert_allclose(box_out_3d.flatten(), box_out_2d.flatten())
+
+    @pytest.mark.parametrize("n_rsd_subcells", [1, 4, 20])
+    @pytest.mark.parametrize("periodic", [True, False])
+    def test_density_like_is_rsds_shift(self, periodic: bool, n_rsd_subcells: int):
+        """Test that apply_rsds with density_like=True is just rsds_shift.
+
+        Density-like fields must be shifted without the real-to-redshift-space
+        Jacobian, i.e. exactly as rsds_shift does (conserving the sum along the
+        line-of-sight). This is also the default behaviour of apply_rsds.
+        """
+        rng = np.random.default_rng(2024)
+        nslc = 12
+        redshift = 8.0
+        field = rng.uniform(-100, 30, size=(9, nslc))
+        # Random velocities of up to ~1 cell displacement
+        hubble = self.inputs.cosmo_params.cosmo.H(redshift).to_value("1/s")
+        cell_size = self.inputs.simulation_options.cell_size.to_value("Mpc")
+        vel = rng.uniform(-1, 1, size=field.shape) * hubble * cell_size
+
+        box_out = apply_rsds(
+            field=field,
+            los_velocity=vel,
+            redshifts=redshift,
+            inputs=self.inputs,
+            periodic=periodic,
+            n_rsd_subcells=n_rsd_subcells,
+            density_like=True,
+        )
+
+        # rsds_shift takes fields of shape (nslices, ncoords) and displacements in
+        # units of cells
+        expected = rsds_shift(
+            field=field.T,
+            los_displacement=(vel / hubble / cell_size * units.pixel).T,
+            n_rsd_subcells=n_rsd_subcells,
+            periodic=periodic,
+        ).T
+        np.testing.assert_allclose(box_out, expected, rtol=1e-10, atol=1e-10)
+
+
+@pytest.mark.parametrize("n_rsd_subcells", [1, 4, 20])
+@pytest.mark.parametrize("periodic", [True, False])
+def test_velocity_corrections_include_jacobian(periodic: bool, n_rsd_subcells: int):
+    """Test that apply_velocity_corrections includes the real-to-redshift-space Jacobian.
+
+    Regression test for issue #847. In the optically thin limit
+    (USE_TS_FLUCT=False), include_dvdr_in_tau21 divides the brightness temperature by
+    g = |1 + H^-1 dv/dr|, and the Jacobian of the real-to-redshift-space mapping
+    multiplies it back by the same g before the cells are shifted. The result must
+    therefore equal the (density-like) shift of the original brightness temperature.
+    """
+    inputs = InputParameters.from_template(
+        "simple", node_redshifts=[6, 7, 8, 40], random_seed=1
+    ).evolve_input_structs(HII_DIM=16, DIM=48, BOX_LEN=48.0, USE_TS_FLUCT=False)
+    hii_dim = inputs.simulation_options.HII_DIM
+    redshift = 8.0
+
+    rng = np.random.default_rng(847)
+    brightness_temp = rng.uniform(-100, 30, size=(hii_dim,) * 3)
+    # Random velocities of up to ~0.5 cell displacement, so that some gradients
+    # exceed MAX_DVDR and are clipped
+    hubble = inputs.cosmo_params.cosmo.H(redshift).to_value("1/s")
+    cell_size = inputs.simulation_options.cell_size.to_value("Mpc")
+    velocity_z = rng.uniform(-0.5, 0.5, size=brightness_temp.shape) * hubble * cell_size
+
+    # apply_velocity_corrections only needs these attributes of a Coeval
+    coeval = SimpleNamespace(
+        brightness_temp=brightness_temp,
+        velocity_z=velocity_z,
+        redshift=redshift,
+        inputs=inputs,
+    )
+    box_out = Coeval.apply_velocity_corrections(
+        coeval, periodic=periodic, n_rsd_subcells=n_rsd_subcells
+    )
+
+    # Shift the original brightness temperature directly with rsds_shift, which takes
+    # fields of shape (nslices, ncoords) and displacements in units of cells
+    los_displacement = velocity_z / hubble / cell_size * units.pixel
+    expected = rsds_shift(
+        field=brightness_temp.reshape(-1, hii_dim).T,
+        los_displacement=los_displacement.reshape(-1, hii_dim).T,
+        n_rsd_subcells=n_rsd_subcells,
+        periodic=periodic,
+    ).T.reshape(brightness_temp.shape)
+    np.testing.assert_allclose(box_out, expected, rtol=1e-10, atol=1e-10)
 
 
 @pytest.mark.parametrize("lcner", ["rect", "ang"])

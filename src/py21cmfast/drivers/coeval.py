@@ -22,6 +22,7 @@ from ..io.caching import CacheConfig, OutputCache, RunCache
 from ..rsds import apply_rsds, include_dvdr_in_tau21
 from ..wrapper.inputs import InputParameters
 from ..wrapper.outputs import (
+    _DENSITY_LIKE_QUANTITIES,
     BrightnessTemp,
     EmissivityFields,
     HaloCatalog,
@@ -305,6 +306,11 @@ class Coeval:
     ):
         """Apply redshift-space distortions to a particular field of the coeval box.
 
+        Density-like fields (an amount per unit volume, e.g. the brightness temperature
+        or the density) are shifted so that their sum along the line-of-sight is
+        conserved. Other fields (e.g. the neutral fraction or temperatures) keep their
+        values in redshift space. See :func:`py21cmfast.rsds.apply_rsds`.
+
         Parameters
         ----------
         field: str, optional
@@ -335,6 +341,10 @@ class Coeval:
                     "wish to set axis=`" + axis + "'."
                 )
 
+        # The brightness temperature stored in the Coeval never contains
+        # velocity-gradient corrections, so it is density-like
+        density_like = field == "brightness_temp" or field in _DENSITY_LIKE_QUANTITIES
+
         return apply_rsds(
             field=getattr(self, field),
             los_velocity=getattr(self, "velocity_" + axis),
@@ -342,6 +352,10 @@ class Coeval:
             inputs=self.inputs,
             periodic=periodic,
             n_rsd_subcells=n_rsd_subcells,
+            density_like=density_like,
+            # Clipping is only needed for the brightness temperature with
+            # velocity-gradient corrections, which never enters here
+            clip=False,
         )
 
     def apply_velocity_corrections(
@@ -386,6 +400,9 @@ class Coeval:
             periodic=periodic,
         )
 
+        # The brightness temperature with velocity-gradient corrections is not
+        # density-like: it keeps its values when mapped to redshift space. The Jacobian
+        # is clipped exactly as in include_dvdr_in_tau21.
         return apply_rsds(
             field=tb_with_dvdr,
             los_velocity=getattr(self, "velocity_" + axis),
@@ -393,6 +410,8 @@ class Coeval:
             inputs=self.inputs,
             periodic=periodic,
             n_rsd_subcells=n_rsd_subcells,
+            density_like=False,
+            clip=not self.inputs.astro_options.USE_TS_FLUCT,
         )
 
     @classmethod
