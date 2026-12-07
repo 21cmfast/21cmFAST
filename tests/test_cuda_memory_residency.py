@@ -487,16 +487,16 @@ def test_registry_budget_eviction_and_correctness(tmp_path: Path) -> None:
     kept = []
     with p21.config.use(USE_CUDA=True, direc=str(tmp_path / "reg_evict")):
         ic = p21.compute_initial_conditions(inputs=inputs, regenerate=True, write=False)
-        for z in np.linspace(15.0, 6.0, 12):
-            kept.append(
-                p21.perturb_field(
-                    redshift=float(z),
-                    inputs=inputs,
-                    initial_conditions=ic,
-                    regenerate=True,
-                    write=False,
-                )
+        kept.extend(
+            p21.perturb_field(
+                redshift=float(z),
+                inputs=inputs,
+                initial_conditions=ic,
+                regenerate=True,
+                write=False,
             )
+            for z in np.linspace(15.0, 6.0, 12)
+        )
     with p21.config.use(USE_CUDA=False, direc=str(tmp_path / "reg_cpu")):
         cpu_pt = p21.perturb_field(
             redshift=15.0,
@@ -713,7 +713,8 @@ def test_fork_after_cuda_init_behavior(tmp_path: Path) -> None:
     assert sp.exitcode == 0, f"Spawn probe-parent exited with {sp.exitcode}"
     s_stat, probe_res = sq.get(timeout=5)
     assert s_stat == "ok", f"Spawn probe-parent failed: {probe_res}"
-    assert probe_res["avail"] == 0 and probe_res["ic_runs_post"] == 0
+    assert probe_res["avail"] == 0
+    assert probe_res["ic_runs_post"] == 0
 
     # Prepare deterministic CPU references in parent before parent CUDA init
     inputs = _make_small_inputs(
@@ -833,7 +834,8 @@ def test_fork_after_cuda_init_behavior(tmp_path: Path) -> None:
             write=False,
         )
     st_parent = _get_stats()
-    assert st_parent.ic_runs >= 1 and st_parent.perturb_runs >= 1
+    assert st_parent.ic_runs >= 1
+    assert st_parent.perturb_runs >= 1
     np.testing.assert_allclose(p_pt.density, parent_cpu_pt_ref, rtol=5e-4, atol=5e-4)
 
     # Scenario C: Even if parent called p21_cuda_cleanup() before fork(), child still

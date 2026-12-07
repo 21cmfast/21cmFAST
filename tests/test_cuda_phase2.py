@@ -178,7 +178,7 @@ def test_cuda_brightness_temperature(
         max_redshift=20.0 if use_ts_fluct else None,
     )
     rng = np.random.default_rng(123)
-    shape = (16, 16, int(round(16 * non_cubic_factor)))
+    shape = (16, 16, round(16 * non_cubic_factor))
     dens = rng.uniform(-0.8, 2.5, size=shape).astype(np.float32)
     xhi = rng.uniform(0.0, 1.0, size=shape).astype(np.float32)
     ts = rng.uniform(2.0, 500.0, size=shape).astype(np.float32)

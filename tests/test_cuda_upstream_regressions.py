@@ -71,6 +71,7 @@ def test_ported_v42_minimize_memory_on_global_evolution(source_model: str) -> No
         random_seed=1234,
         MINIMIZE_MEMORY=False,
         SOURCE_MODEL=source_model,
+        R_BUBBLE_MAX=50.0,
     )
     inputs_minmem = inputs.evolve_input_structs(MINIMIZE_MEMORY=True)
 

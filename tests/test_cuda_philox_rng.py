@@ -46,7 +46,8 @@ def test_p21_philox_distribution_smoke() -> None:
         # 1. Uniform in [0, 1): 50,000 draws
         u = np.empty(50_000, dtype=np.float64)
         assert cdll.p21_val_sample_uniform(7101, 0, 100, 500, u) == 0
-        assert np.all(np.isfinite(u)) and np.all((u >= 0.0) & (u < 1.0))
+        assert np.all(np.isfinite(u))
+        assert np.all((u >= 0.0) & (u < 1.0))
         assert abs(float(u.mean()) - 0.5) < 0.01
         assert stats.kstest(u, "uniform").pvalue > 1e-4
 
@@ -54,13 +55,15 @@ def test_p21_philox_distribution_smoke() -> None:
         g = np.empty(50_000, dtype=np.float64)
         assert cdll.p21_val_sample_gaussian(7102, 0, 100, 500, g) == 0
         assert np.all(np.isfinite(g))
-        assert abs(float(g.mean())) < 0.02 and abs(float(g.std()) - 1.0) < 0.02
+        assert abs(float(g.mean())) < 0.02
+        assert abs(float(g.std()) - 1.0) < 0.02
         assert stats.kstest(g, "norm").pvalue > 1e-4
 
         # 3. Gaussian tail a=2.0: 20,000 draws
         gt = np.empty(20_000, dtype=np.float64)
         assert cdll.p21_val_sample_gaussian_tail(7103, 0, 2.0, 100, 200, gt) == 0
-        assert np.all(np.isfinite(gt)) and np.all(gt >= 2.0)
+        assert np.all(np.isfinite(gt))
+        assert np.all(gt >= 2.0)
         assert stats.kstest(gt, stats.truncnorm(2.0, np.inf).cdf).pvalue > 1e-4
 
         # 4. Poisson across Knuth/PTRS boundary (lambda=30): 20,000 draws per lambda
@@ -128,7 +131,8 @@ def test_p21_philox_count_emit_smoke(tmp_path: Path) -> None:
             lib.p21_cuda_get_stats(st)
 
         assert int(st.halo_sampler_runs) >= 3
-        assert int(d1.n_halos) > 0 and int(prog.n_halos) > 0
+        assert int(d1.n_halos) > 0
+        assert int(prog.n_halos) > 0
         assert int(d1.n_halos) == int(d2.n_halos)
         assert np.array_equal(d1.get("halo_masses"), d2.get("halo_masses"))
         assert np.array_equal(d1.get("halo_coords"), d2.get("halo_coords"))

@@ -526,7 +526,6 @@ def test_distributions(cdll: ctypes.CDLL) -> dict[str, Any]:
             if 0.05 <= lam <= 500.0:
                 lo_k = max(0, int(stats.poisson.ppf(1e-4, lam)))
                 hi_k = int(stats.poisson.ppf(1.0 - 1e-4, lam)) + 1
-                edges = np.arange(lo_k, hi_k + 2) - 0.5
                 # Merge tails
                 counts = np.bincount(
                     np.clip(pk, lo_k, hi_k) - lo_k, minlength=hi_k - lo_k + 1
@@ -741,6 +740,7 @@ def test_count_emit_and_seed_audit() -> dict[str, Any]:
 
 
 def main() -> None:
+    """Run standalone Philox RNG validation suite and save JSON report."""
     out_path = Path(
         os.environ.get(
             "P21_PHILOX_OUT",
