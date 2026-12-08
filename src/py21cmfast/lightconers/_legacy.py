@@ -6,7 +6,7 @@ import warnings
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from functools import cached_property, partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Self
 
 import attrs
 import deprecation
@@ -21,8 +21,6 @@ from cosmotile import (
 )
 from scipy.spatial.transform import Rotation
 
-from ..rsds import estimate_rsd_displacements
-from ..wrapper.classy_interface import run_classy
 from ..wrapper.inputs import (
     InputParameters,
     Planck18,  # Not *quite* the same as astropy's Planck18
@@ -113,6 +111,10 @@ class Lightconer(ABC):
     @interp_kinds.default
     def _interp_kinds_def(self):
         return {"z_reion": "mean_max"}
+
+    #: The ratio of the rms of the velocity along the line of sight to that of the
+    #: full velocity: one component of an isotropic field.
+    los_velocity_rms_factor = 1.0 / np.sqrt(3.0)
 
     def get_shape(self, simulation_options: SimulationOptions) -> tuple[int, int, int]:
         """Get the shape of the lightcone slices."""
@@ -351,145 +353,53 @@ class Lightconer(ABC):
     ) -> np.ndarray:
         """Abstract method for constructing the LoS velocity lightcone slices."""
 
+    def evolve(self, **changes: Any) -> Self:
+        """Return a copy of the lightconer with some attributes changed.
+
+        If ``lc_distances`` is changed, the redshifts are those of the new distances
+        (unless ``lc_redshifts`` is given as well).
+        """
+        if "lc_distances" in changes:
+            changes.setdefault("lc_redshifts", None)
+        return attrs.evolve(self, **changes)
+
+    def required_fields(self) -> tuple[str, ...]:
+        """Return the names of the fields that are needed to make the quantities."""
+        fields = [q for q in self.quantities if q != "los_velocity"]
+        if "los_velocity" in self.quantities:
+            fields.append("velocity_z")
+        return tuple(dict.fromkeys(fields))
+
     def validate_options(
         self,
         inputs: InputParameters,
         include_dvdr_in_tau21: bool,
         apply_rsds: bool,
         classy_output: Class | None = None,
-    ) -> Lightconer:
-        """Validate 21cmFAST options."""
-        if len(inputs.node_redshifts) == 0:
-            raise ValueError(
-                "You are attempting to run a lightcone with no node_redshifts."
-                "Please set node_redshifts on the `inputs` parameter."
-            )
-        if self.cosmo != inputs.cosmo_params.cosmo:
-            raise ValueError(
-                "The cosmology used to construct the lightcone is not the same as the cosmology in the input parameters. "
-                "Please make sure that your lightconer.cosmo is the same as inputs.cosmo_params.cosmo."
-            )
-        lcd = self.lc_distances
-        d_node_min = self.cosmo.comoving_distance(min(inputs.node_redshifts))
-        d_node_max = self.cosmo.comoving_distance(max(inputs.node_redshifts))
-        if not ((d_node_min <= lcd.min()) and (lcd.max() <= d_node_max)):
-            lcz = self.lc_redshifts
-            raise ValueError(
-                "The lightcone redshifts are not compatible with the given redshift."
-                f"The range of computed redshifts is {min(inputs.node_redshifts)} to {max(inputs.node_redshifts)}, "
-                f"while the lightcone redshift range is {lcz.min()} to {lcz.max()}. "
-                "Extend the limits of node redshifts to avoid this error."
-            )
+    ) -> Self:
+        """Validate 21cmFAST options, and return the lightconer to use."""
+        from ._prepare import _prepare_lightconer
 
-        if (
-            include_dvdr_in_tau21
-            and inputs.astro_options.USE_TS_FLUCT
-            and "tau_21" not in self.quantities
-        ):
-            lightconer = attrs.evolve(self, quantities=(*self.quantities, "tau_21"))
-        else:
-            lightconer = self
-
-        if apply_rsds or include_dvdr_in_tau21:
-            lightconer = attrs.evolve(
-                lightconer, quantities=(*lightconer.quantities, "los_velocity")
-            )
-
-        if not apply_rsds:
-            return lightconer
-
-        if classy_output is None:
-            classy_output = run_classy(
-                h=inputs.cosmo_params.hlittle,
-                Omega_cdm=inputs.cosmo_params.OMm - inputs.cosmo_params.OMb,
-                Omega_b=inputs.cosmo_params.OMb,
-                n_s=inputs.cosmo_params.POWER_INDEX,
-                sigma8=inputs.cosmo_params.SIGMA_8,
-                output="vTk",
-            )
-        lcd_limits_rsd = self.find_required_lightcone_limits(
-            classy_output=classy_output, inputs=inputs
+        return _prepare_lightconer(
+            self,
+            inputs=inputs,
+            include_dvdr_in_tau21=include_dvdr_in_tau21,
+            apply_rsds=apply_rsds,
+            classy_output=classy_output,
         )
-        lcd_rsd = (
-            np.arange(
-                lcd_limits_rsd[0].value,
-                lcd_limits_rsd[1].value + inputs.simulation_options.cell_size.value,
-                inputs.simulation_options.cell_size.value,
-            )
-            * self.lc_distances.unit
-        )
-        # Make a new lightconer which is identical to self, but extends to further boundaries!
-        return attrs.evolve(lightconer, lc_redshifts=None, lc_distances=lcd_rsd)
 
     def find_required_lightcone_limits(
         self, classy_output: Class, inputs: InputParameters
-    ) -> list[units.Quantity]:
-        """Obtain the redshift limits required for the lightcone to include RSDs.
+    ) -> list[Quantity]:
+        """Obtain the distance limits required for the lightcone to include RSDs.
 
-        This is a *crude* estimation of the maximum/minimum lightcone limits that are
-        required in order to simulate all the "mass" that enters the requested
-        ligthcone (due to RSD shift). We use the rms of the velocity field from linear
-        perturbation theory in order to determine the required lightcone limits.
-        If no limit is found, it means that the limits of node_redshifts are not
-        sufficient and an error is raised.
-
-        Parameters
-        ----------
-        classy_output : classy.Class
-            An object containing all the information from the CLASS calculation.
-        inputs: InputParameters
-            The input parameters corresponding to the box.
-
-        Returns
-        -------
-        lcd_limits_rsd : list
-            List that contains the limits of the required lightcone distances.
+        See :func:`py21cmfast.rsds.find_required_lightcone_limits`.
         """
-        # The velocity rms that CLASS returns corresponds to the magnitude of the velocity vector.
-        # In case of rectilinear lightcones, since we shift the cells only along one axis (e.g. z-axis),
-        # we need the rms of the correponding component of the velocity vector, which is smaller by sqrt(3)
-        # due to isotropy
-        factor = 1.0 if isinstance(self, AngularLightconer) else 1.0 / np.sqrt(3.0)
-        z_node_limits = [min(inputs.node_redshifts), max(inputs.node_redshifts)]
-        lcd_limits = [self.lc_distances.min(), self.lc_distances.max()]
-        signs = [-1, 1]
-        lcd_limits_rsd = []
-        for sign, z_node_limit, lcd_limit in zip(
-            signs, z_node_limits, lcd_limits, strict=False
-        ):
-            distances_out = (
-                np.arange(
-                    lcd_limit.value,
-                    self.cosmo.comoving_distance(z_node_limit).value,
-                    inputs.simulation_options.cell_size.value * sign,
-                )
-                * lcd_limit.unit
-            )
-            if len(distances_out) > 0:
-                displacements = estimate_rsd_displacements(
-                    classy_output=classy_output,
-                    cosmo=self.cosmo,
-                    redshifts=z_at_value(self.cosmo.comoving_distance, distances_out),
-                    factor=factor,
-                )
-                if sign < 0:
-                    out_indices = distances_out + displacements < lcd_limit
-                else:
-                    out_indices = distances_out - displacements > lcd_limit
-            else:
-                out_indices = False
-            if np.any(out_indices):
-                # If there are displaced coordinates outside the lightcone box, we return the
-                # corresponding distance that is closest to the original lightcone boundaries
-                lcd_limits_rsd.append(distances_out[out_indices][0])
-            else:
-                raise ValueError(
-                    f"You have set apply_rsds to True with node redshifts between {min(inputs.node_redshifts)} and {max(inputs.node_redshifts)} "
-                    f"and lightcone redshifts between {self.lc_redshifts.min()} and {self.lc_redshifts.max()}. "
-                    "However, RSDs are expected to contribute the lightcone from higer/lower rdshifts. "
-                    "Extend the limits of node redshifts to avoid this error."
-                )
-        return lcd_limits_rsd
+        from ..rsds import find_required_lightcone_limits
+
+        return find_required_lightcone_limits(
+            self, classy_output=classy_output, inputs=inputs
+        )
 
     def __init_subclass__(cls) -> None:
         """Enabe plugin-style behaviour."""
@@ -592,6 +502,9 @@ class AngularLightconer(Lightconer):
         default=None,
         validator=attrs.validators.optional(attrs.validators.instance_of(bool)),
     )
+
+    #: The velocity along the line of sight is the full velocity, projected.
+    los_velocity_rms_factor = 1.0
 
     def __attrs_post_init__(self) -> None:
         """Post-init."""
@@ -886,27 +799,9 @@ class AngularLightconer(Lightconer):
         """Get the shape of the lightcone slices."""
         return (len(self.longitude), len(self.lc_redshifts))
 
-    def validate_options(
-        self,
-        inputs: InputParameters,
-        include_dvdr_in_tau21: bool,
-        apply_rsds: bool,
-        classy_output: Class | None = None,
-    ) -> Lightconer:
-        """Validate 21cmFAST options."""
-        lightconer = super().validate_options(
-            inputs=inputs,
-            include_dvdr_in_tau21=include_dvdr_in_tau21,
-            apply_rsds=apply_rsds,
-            classy_output=classy_output,
-        )
-
-        if (
-            include_dvdr_in_tau21 or apply_rsds
-        ) and not inputs.matter_options.KEEP_3D_VELOCITIES:
-            raise ValueError(
-                "To account for RSDs or velocity corrections in an angular lightcone, you need to set "
-                "matter_options.KEEP_3D_VELOCITIES=True"
-            )
-
-        return lightconer
+    def required_fields(self) -> tuple[str, ...]:
+        """Return the names of the fields that are needed to make the quantities."""
+        fields = [q for q in self.quantities if q != "los_velocity"]
+        if "los_velocity" in self.quantities:
+            fields += ["velocity_x", "velocity_y", "velocity_z"]
+        return tuple(dict.fromkeys(fields))

@@ -16,6 +16,7 @@ from ._legacy import (
     Lightconer,
     RectilinearLightconer,
 )
+from ._prepare import prepare_lightconer
 from .protocol import (
     Chunk,
     LightconeContext,
@@ -35,6 +36,7 @@ __all__ = [
     "RectilinearLightconer",
     "Snapshot",
     "context_from_inputs",
+    "prepare_lightconer",
     "redshift_interpolation",
     "slices_between",
 ]
