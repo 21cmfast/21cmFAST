@@ -28,6 +28,7 @@ from ..wrapper.inputs import (
     Planck18,  # Not *quite* the same as astropy's Planck18
     SimulationOptions,
 )
+from ._base import redshift_interpolation
 
 if TYPE_CHECKING:
     from ..drivers.coeval import Coeval
@@ -332,20 +333,7 @@ class Lightconer(ABC):
         kind: str = "mean",
     ) -> np.ndarray:
         """Perform redshift interpolation to a new box given two bracketing coevals."""
-        if coeval_a.shape != coeval_b.shape:
-            raise ValueError("coeval_a and coeval_b must have the same shape")
-
-        out = (np.abs(dc_b - dc) * coeval_a + np.abs(dc_a - dc) * coeval_b) / np.abs(
-            dc_a - dc_b
-        )
-
-        if kind == "mean_max":
-            flag = coeval_a * coeval_b < 0
-            out[flag] = np.maximum(coeval_a, coeval_b)[flag]
-        elif kind != "mean":
-            raise ValueError("kind must be 'mean' or 'mean_max'")
-
-        return out
+        return redshift_interpolation(dc, coeval_a, coeval_b, dc_a, dc_b, kind=kind)
 
     @abstractmethod
     def construct_lightcone(
