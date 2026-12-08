@@ -9,6 +9,7 @@ from collections import deque
 from types import SimpleNamespace
 
 import attrs
+import deprecation
 import numpy as np
 import pytest
 from astropy import units as un
@@ -481,6 +482,172 @@ def test_prepare_lightconer_extends_for_rsds(default_input_struct_lc):
 
 
 # ======================================================================================
+# Lightconers written for v4.3
+# ======================================================================================
+@pytest.fixture(scope="module")
+def old_style_class():
+    """The RectilinearLightconer of v4.3: a subclass of ``Lightconer``."""
+    with pytest.warns(
+        deprecation.DeprecatedWarning, match="OldRectilinear is a subclass"
+    ):
+
+        @attrs.define(kw_only=True, slots=False)
+        class OldRectilinear(lcn.Lightconer):
+            index_offset: int = attrs.field()
+
+            @index_offset.default
+            def _index_offset_default(self) -> int:
+                return len(self.lc_distances)
+
+            def coeval_subselect(self, lcd, coeval, coeval_res):
+                lcpix = self.get_lc_distances_in_pixels(coeval_res)
+                lcidx = int((lcpix.max() - lcd + 1 * un.pixel).to_value(un.pixel))
+                return coeval.take(-lcidx + self.index_offset, axis=2, mode="wrap")
+
+            def construct_lightcone(self, lcd, box):
+                return box
+
+            def construct_los_velocity_lightcone(self, lcd, velocity):
+                return velocity
+
+            def get_shape(self, simulation_options):
+                return (
+                    simulation_options.HII_DIM,
+                    simulation_options.HII_DIM,
+                    len(self.lc_distances),
+                )
+
+    return OldRectilinear
+
+
+def test_old_style_lightconer_still_works(
+    old_style_class, rectlcn, ic, cache, default_input_struct_lc, lc
+):
+    old = old_style_class(lc_distances=rectlcn.lc_distances, cosmo=rectlcn.cosmo)
+    assert isinstance(old, LightconerProtocol)
+    assert lcn._LIGHTCONERS["OldRectilinear"] is old_style_class
+
+    old_lc = p21c.run_lightcone(
+        lightconer=old,
+        initial_conditions=ic,
+        inputs=default_input_struct_lc,
+        cache=cache,
+        regenerate=False,
+        include_dvdr_in_tau21=False,
+    )
+    # The lightconer of 21cmFAST gives the very same lightcone.
+    np.testing.assert_array_equal(
+        old_lc.lightcones["brightness_temp"], lc.lightcones["brightness_temp"]
+    )
+
+
+def test_old_style_lightconer_with_velocities(
+    old_style_class, rectlcn, ic, cache, default_input_struct_lc
+):
+    """The velocity corrections give the same with the old and the new lightconer."""
+    old = old_style_class(lc_distances=rectlcn.lc_distances, cosmo=rectlcn.cosmo)
+    kw = {
+        "initial_conditions": ic,
+        "inputs": default_input_struct_lc,
+        "cache": cache,
+        "regenerate": False,
+        "include_dvdr_in_tau21": True,
+    }
+    old_lc = p21c.run_lightcone(lightconer=old, **kw)
+    new_lc = p21c.run_lightcone(lightconer=rectlcn, **kw)
+    assert set(old_lc.lightcones) == {"brightness_temp", "los_velocity"}
+    for name, values in new_lc.lightcones.items():
+        np.testing.assert_array_equal(old_lc.lightcones[name], values, err_msg=name)
+
+
+def test_old_style_validate_options_is_used(
+    old_style_class, rectlcn, default_input_struct_lc
+):
+    """A v4.3 lightconer that overrides validate_options has it called by the driver."""
+    with pytest.warns(deprecation.DeprecatedWarning, match="Picky is a subclass"):
+
+        @attrs.define(kw_only=True, slots=False)
+        class Picky(old_style_class):
+            def validate_options(self, inputs, include_dvdr_in_tau21, apply_rsds, **kw):
+                if include_dvdr_in_tau21:
+                    raise ValueError("picky about velocities")
+                return super().validate_options(
+                    inputs, include_dvdr_in_tau21, apply_rsds, **kw
+                )
+
+    picky = Picky(lc_distances=rectlcn.lc_distances, cosmo=rectlcn.cosmo)
+    kw = {"inputs": default_input_struct_lc, "apply_rsds": False}
+    with pytest.raises(ValueError, match="picky about velocities"):
+        prepare_lightconer(picky, include_dvdr_in_tau21=True, **kw)
+    assert prepare_lightconer(picky, include_dvdr_in_tau21=False, **kw) is picky
+
+
+def test_isinstance_of_old_base_class(rectlcn):
+    assert isinstance(rectlcn, lcn.Lightconer)
+    assert lcn._LIGHTCONERS["RectilinearLightconer"] is p21c.RectilinearLightconer
+
+
+def test_deprecated_methods(rectlcn, default_input_struct_lc, ic):
+    so = default_input_struct_lc.simulation_options
+    with pytest.warns(deprecation.DeprecatedWarning, match="get_shape is deprecated"):
+        shape = rectlcn.get_shape(so)
+    assert shape == (so.HII_DIM, so.HII_DIM, len(rectlcn.lc_distances))
+
+    with pytest.warns(
+        deprecation.DeprecatedWarning, match="validate_options is deprecated"
+    ):
+        new = rectlcn.validate_options(
+            default_input_struct_lc, include_dvdr_in_tau21=True, apply_rsds=False
+        )
+    assert new.quantities == ("brightness_temp", "los_velocity")
+
+    box = np.arange(so.HII_DIM**3, dtype=float).reshape((so.HII_DIM,) * 3)
+    lcd = rectlcn.get_lc_distances_in_pixels(so.cell_size)
+    with pytest.warns(
+        deprecation.DeprecatedWarning, match="coeval_subselect is deprecated"
+    ):
+        sub = rectlcn.coeval_subselect(lcd[3], box, so.cell_size)
+    index = rectlcn.box_indices(lcd.value)[3]
+    np.testing.assert_array_equal(sub, box.take(index, axis=2, mode="wrap"))
+
+    with pytest.warns(
+        deprecation.DeprecatedWarning, match="redshift_interpolation is deprecated"
+    ):
+        out = rectlcn.redshift_interpolation(1.5, box, 3 * box, 1.0, 2.0)
+    np.testing.assert_allclose(out, 2 * box)
+
+
+def test_deprecated_make_lightcone_slices(rectlcn, default_input_struct_lc):
+    """The method of v4.3 gives what the session gives."""
+    inputs = default_input_struct_lc
+    rng = np.random.default_rng(3)
+    zs = inputs.node_redshifts[2:4]
+    coevals = [
+        SimpleNamespace(
+            redshift=z,
+            simulation_options=inputs.simulation_options,
+            cosmo_params=inputs.cosmo_params,
+            brightness_temp=rng.normal(size=(35, 35, 35)),
+        )
+        for z in zs
+    ]
+    session = rectlcn.start(lcn.context_from_inputs(inputs, node_redshifts=zs))
+    expected = [chunk for c in coevals for chunk in session.ingest(CoevalSnapshot(c))]
+    assert len(expected) > 0
+
+    with pytest.warns(
+        deprecation.DeprecatedWarning, match="make_lightcone_slices is deprecated"
+    ):
+        # In either order of the coevals, as in v4.3.
+        got = list(rectlcn.make_lightcone_slices(coevals[1], coevals[0]))
+    assert len(got) == len(expected)
+    for (q, idx, values), chunk in zip(got, expected, strict=True):
+        assert q == chunk.quantity
+        assert idx == chunk.index[-1]
+        np.testing.assert_array_equal(values, chunk.values)
+
+
+# ======================================================================================
 # Smaller paths: errors, deprecated entry points and helpers
 # ======================================================================================
 def test_redshift_interpolation_mean_max():
@@ -537,3 +704,98 @@ def test_make_checkpoint_still_works(lc, tmp_path):
         on_disk.global_quantities["brightness_temp"][:3],
         lc.global_quantities["brightness_temp"][:3],
     )
+
+
+def test_deprecated_make_lightcone_slices_without_slices(
+    rectlcn, default_input_struct_lc
+):
+    """As in v4.3, two coevals with no slice between them give one empty item."""
+    inputs = default_input_struct_lc
+    coevals = [
+        SimpleNamespace(
+            redshift=z,
+            simulation_options=inputs.simulation_options,
+            cosmo_params=inputs.cosmo_params,
+            brightness_temp=np.zeros((35, 35, 35)),
+        )
+        for z in (5.0, 5.1)
+    ]
+    with pytest.warns(deprecation.DeprecatedWarning, match="make_lightcone_slices"):
+        (item,) = rectlcn.make_lightcone_slices(*coevals)
+    quantity, index, values = item
+    assert quantity is None
+    assert values is None
+    assert len(index) == 0
+
+
+def test_deprecated_find_required_lightcone_limits(
+    default_input_struct_lc, old_style_class
+):
+    from py21cmfast.rsds import find_required_lightcone_limits
+    from py21cmfast.wrapper.classy_interface import run_classy
+
+    inputs = default_input_struct_lc
+    zs = sorted(inputs.node_redshifts)
+    rect = p21c.RectilinearLightconer.between_redshifts(
+        min_redshift=zs[2],
+        max_redshift=zs[-3],
+        resolution=inputs.simulation_options.cell_size,
+        cosmo=inputs.cosmo_params.cosmo,
+    )
+    classy = run_classy(output="vTk")
+    expected = find_required_lightcone_limits(rect, classy_output=classy, inputs=inputs)
+
+    with pytest.warns(
+        deprecation.DeprecatedWarning, match="find_required_lightcone_limits"
+    ):
+        limits = rect.find_required_lightcone_limits(classy, inputs=inputs)
+    assert limits == expected
+
+    # The base class of v4.3 has the method too (and the same line of sight).
+    old = old_style_class(lc_distances=rect.lc_distances, cosmo=rect.cosmo)
+    assert old.find_required_lightcone_limits(classy, inputs=inputs) == expected
+
+
+def test_old_style_lightconer_errors(old_style_class, rectlcn, default_input_struct_lc):
+    """The base class of v4.3 checks the coevals, and can leave a field missing."""
+    inputs = default_input_struct_lc
+    old = old_style_class(
+        lc_distances=rectlcn.lc_distances,
+        cosmo=rectlcn.cosmo,
+        quantities=("brightness_temp", "density"),
+    )
+
+    def coeval(z, **kw):
+        fields = {
+            "simulation_options": inputs.simulation_options,
+            "cosmo_params": inputs.cosmo_params,
+            "brightness_temp": np.zeros((35, 35, 35)),
+            **kw,
+        }
+        return SimpleNamespace(redshift=z, **fields)
+
+    other_options = inputs.simulation_options.clone(BOX_LEN=51)
+    with pytest.raises(ValueError, match="same user parameters"):
+        next(
+            old.make_lightcone_slices(
+                coeval(20), coeval(21, simulation_options=other_options)
+            )
+        )
+    other_cosmo = inputs.cosmo_params.clone(SIGMA_8=0.9)
+    with pytest.raises(ValueError, match="same cosmological parameters"):
+        next(
+            old.make_lightcone_slices(coeval(20), coeval(21, cosmo_params=other_cosmo))
+        )
+
+    # Through the protocol, a field that the snapshots do not have is an
+    # AttributeError for the lightconer (as with a Coeval), whatever its name.
+    zs = inputs.node_redshifts[2:4]
+    session = old.start(lcn.context_from_inputs(inputs, node_redshifts=zs))
+    assert list(session.ingest(CoevalSnapshot(coeval(zs[0])))) == []
+    with pytest.raises(AttributeError, match="density"):
+        list(session.ingest(CoevalSnapshot(coeval(zs[1]))))
+    assert session.finish() == ()
+
+    # The default sub-selection of the base class is the whole box.
+    box = np.ones((2, 2, 2))
+    assert lcn.Lightconer.coeval_subselect(old, 1.0, box, 1.0) is box

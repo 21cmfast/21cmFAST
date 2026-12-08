@@ -1,32 +1,30 @@
-"""A module for classes that create lightcone slices from Coeval objects."""
+"""The base class of the lightconers of 21cmFAST v4.3, kept until v5."""
 
 from __future__ import annotations
 
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Iterable, Sequence
-from functools import cached_property, partial
+from collections.abc import Iterable, Iterator, Sequence
+from functools import partial
 from typing import TYPE_CHECKING, Any, Self
 
 import attrs
 import deprecation
 import numpy as np
 from astropy import units
-from astropy.cosmology import FLRW, z_at_value
-from astropy.units import Mpc, Quantity, pixel, pixel_scale
-from classy import Class
+from astropy.cosmology import FLRW
+from astropy.units import Quantity, pixel, pixel_scale
 from cosmotile import (
     make_lightcone_slice_interpolator,
     make_lightcone_slice_vector_field,
 )
 from scipy.spatial.transform import Rotation
 
-from ..wrapper.inputs import (
-    InputParameters,
-    Planck18,  # Not *quite* the same as astropy's Planck18
-    SimulationOptions,
-)
+from ..wrapper.inputs import Planck18
 from ._base import (
+    _DEPRECATED_IN,
+    _LENGTH,
+    LightconerSpec,
     _options_from_context,
     _SnapshotAsCoeval,
     redshift_interpolation,
@@ -34,15 +32,30 @@ from ._base import (
 from .protocol import Chunk, LightconeContext, Snapshot
 
 if TYPE_CHECKING:
-    from ..drivers.coeval import Coeval
+    from classy import Class
 
+    from ..drivers.coeval import Coeval
+    from ..wrapper.inputs import InputParameters, SimulationOptions
+
+#: The lightconers of 21cmFAST, by name.
 _LIGHTCONERS = {}
-_LENGTH = "length"
 
 
 @attrs.define(kw_only=True, slots=False)
-class Lightconer(ABC):
-    """A class that creates lightcone slices from Coeval objects.
+class Lightconer(LightconerSpec, ABC):
+    """A class that creates lightcone slices from two Coeval objects.
+
+    .. deprecated:: 4.4.0
+        This is the base class of the lightconers of 21cmFAST v4.3, and will be
+        removed in v5. Subclasses of it can still be passed to
+        :func:`~py21cmfast.run_lightcone`, but new lightconers should follow the
+        :class:`~py21cmfast.lightconers.LightconerProtocol` instead (which does not
+        require a base class). :class:`~py21cmfast.RectilinearLightconer` is an
+        example.
+
+    A subclass makes each slice of the lightcone from the two coeval boxes around
+    it, by defining :meth:`construct_lightcone`, :meth:`construct_los_velocity_lightcone`
+    and :meth:`get_shape` (and, optionally, any of the other methods).
 
     Parameters
     ----------
@@ -57,65 +70,9 @@ class Lightconer(ABC):
     quantities
         An iteratable of quantities to include in the lightcone slices. These should
         be attributes of the :class:~`outputs.Coeval` class that are arrays of
-        shape ``HII_DIM^3``. A *special* value here is `velocity_los`, which  Defaults to ``("brightness_temp",)``.
+        shape ``HII_DIM^3``. A *special* value here is ``los_velocity``, the velocity
+        along the line of sight. Defaults to ``("brightness_temp",)``.
     """
-
-    cosmo: FLRW = attrs.field(
-        default=Planck18, validator=attrs.validators.instance_of(FLRW)
-    )
-
-    _lc_redshifts: np.ndarray = attrs.field(default=None, eq=False)
-    lc_distances: Quantity[_LENGTH] = attrs.field(
-        eq=attrs.cmp_using(eq=partial(np.allclose, rtol=1e-5, atol=0))
-    )
-
-    quantities: tuple[str] = attrs.field(
-        default=("brightness_temp",),
-        converter=tuple,
-        validator=attrs.validators.deep_iterable(attrs.validators.instance_of(str)),
-    )
-    interp_kinds: dict[str, str] = attrs.field()
-
-    @lc_distances.default
-    def _lcd_default(self):
-        if self._lc_redshifts is None:
-            raise ValueError("Either lc_distances or lc_redshifts must be provided")
-        return self.cosmo.comoving_distance(self._lc_redshifts)
-
-    @lc_distances.validator
-    def _lcd_vld(self, attribute, value):
-        if np.any(value < 0):
-            raise ValueError("lc_distances must be non-negative")
-
-    @_lc_redshifts.validator
-    def _lcz_vld(self, attribute, value):
-        if value is None:
-            return
-
-        if np.any(value < 0):
-            raise ValueError("lc_redshifts must be non-negative")
-
-    @cached_property
-    def lc_redshifts(self) -> np.ndarray:
-        """The redshifts of the lightcone slices."""
-        if self._lc_redshifts is not None:
-            return self._lc_redshifts
-
-        d = self.lc_distances
-        zmin = z_at_value(self.cosmo.comoving_distance, d.min()).value
-        zmax = z_at_value(self.cosmo.comoving_distance, d.max()).value
-
-        zgrid = np.logspace(np.log10(zmin), np.log10(zmax), 100)
-        dgrid = self.cosmo.comoving_distance(zgrid)
-        return np.interp(d.value, dgrid.value, zgrid)
-
-    def get_lc_distances_in_pixels(self, resolution: Quantity[_LENGTH]):
-        """Get the lightcone distances in pixels, given a resolution."""
-        return self.lc_distances.to(pixel, pixel_scale(resolution / pixel))
-
-    @interp_kinds.default
-    def _interp_kinds_def(self):
-        return {"z_reion": "mean_max"}
 
     #: The ratio of the rms of the velocity along the line of sight to that of the
     #: full velocity: one component of an isotropic field.
@@ -125,65 +82,28 @@ class Lightconer(ABC):
         """Get the shape of the lightcone slices."""
         raise NotImplementedError
 
-    @classmethod
-    def between_redshifts(
-        cls,
-        min_redshift: float,
-        max_redshift: float,
-        resolution: Quantity[_LENGTH],
-        cosmo=Planck18,
-        **kw,
-    ):
-        """Construct a Lightconer with regular comoving dist. slices between two z's."""
-        d_at_redshift = cosmo.comoving_distance(min_redshift).to_value(Mpc)
-        dmax = cosmo.comoving_distance(max_redshift).to_value(Mpc)
-        res = resolution.to_value(Mpc)
+    # ------------------------------------------------------------------
+    # The lightconer protocol, in terms of the methods of v4.3
+    # ------------------------------------------------------------------
+    def required_fields(self) -> tuple[str, ...]:
+        """Return the names of the fields that are needed to make the quantities."""
+        fields = [q for q in self.quantities if q != "los_velocity"]
+        if "los_velocity" in self.quantities:
+            fields.append("velocity_z")
+        return tuple(dict.fromkeys(fields))
 
-        lc_distances = np.arange(d_at_redshift, dmax + res, res)
+    def start(self, context: LightconeContext) -> _TwoCoevalSession:
+        """Start a run, and return the session that will make the lightcone."""
+        return _TwoCoevalSession(self, context)
 
-        return cls(lc_distances=lc_distances * Mpc, cosmo=cosmo, **kw)
-
-    @classmethod
-    def with_equal_cdist_slices(
-        cls,
-        min_redshift: float,
-        max_redshift: float,
-        resolution: Quantity[_LENGTH],
-        cosmo=Planck18,
-        **kw,
-    ):
-        """
-        Create a lightconer with equally spaced slices in comoving distance.
-
-        This method is deprecated and will be removed in future versions.
-        Instead, use `between_redshifts` to create a lightconer with equally spaced
-        slices in comoving distance.
-        """
-        warnings.warn(
-            deprecation.DeprecatedWarning(
-                "with_equal_cdist_slices",
-                deprecated_in="4.2.0",
-                removed_in="5.0.0",
-                details=(
-                    "with_equal_cdist_slices is deprecated and will be removed in a future version. "
-                    "Call between_redshifts instead to silence this warning."
-                ),
-            ),
-            stacklevel=2,
-        )
-        return cls.between_redshifts(
-            min_redshift=min_redshift,
-            max_redshift=max_redshift,
-            resolution=resolution,
-            cosmo=cosmo,
-            **kw,
-        )
-
+    # ------------------------------------------------------------------
+    # The methods of v4.3
+    # ------------------------------------------------------------------
     def make_lightcone_slices(
         self,
         c1: Coeval,
         c2: Coeval,
-    ) -> tuple[dict[str, np.ndarray], np.ndarray]:
+    ) -> Iterator[tuple[str | None, Any, np.ndarray | None]]:
         """
         Make lightcone slices out of two coeval objects.
 
@@ -192,15 +112,15 @@ class Lightconer(ABC):
         c1, c2 : Coeval
             The coeval boxes to interpolate.
 
-        Returns
-        -------
+        Yields
+        ------
         quantity
-            The field names of the quantities required by the lightcone.
+            The name of the quantity of the slice.
         lcidx
-            The indices of the lightcone to which these slices belong.
-        scalar_field_slices
-            The scalar fields evaluated on the "lightcone" slices that exist within
-            the redshift range spanned by ``c1`` and ``c2``.
+            The index of the lightcone to which the slice belongs.
+        slice
+            The quantity on the slice, for the slices that exist within the redshift
+            range spanned by ``c1`` and ``c2``.
         """
         if c1.simulation_options != c2.simulation_options:
             raise ValueError("c1 and c2 must have the same user parameters")
@@ -310,7 +230,6 @@ class Lightconer(ABC):
         :meth:`interpolate_slice` does, and made into a slice by
         :meth:`construct_los_velocity_lightcone`.
         """
-        # TODO: get the correct component according to self.line_of_sight_axis
         coeval_res = c_a.simulation_options.cell_size
         box_a = self.coeval_subselect(lcd, c_a.velocity_z, coeval_res)
         box_b = self.coeval_subselect(lcd, c_b.velocity_z, coeval_res)
@@ -358,27 +277,6 @@ class Lightconer(ABC):
     ) -> np.ndarray:
         """Abstract method for constructing the LoS velocity lightcone slices."""
 
-    def evolve(self, **changes: Any) -> Self:
-        """Return a copy of the lightconer with some attributes changed.
-
-        If ``lc_distances`` is changed, the redshifts are those of the new distances
-        (unless ``lc_redshifts`` is given as well).
-        """
-        if "lc_distances" in changes:
-            changes.setdefault("lc_redshifts", None)
-        return attrs.evolve(self, **changes)
-
-    def required_fields(self) -> tuple[str, ...]:
-        """Return the names of the fields that are needed to make the quantities."""
-        fields = [q for q in self.quantities if q != "los_velocity"]
-        if "los_velocity" in self.quantities:
-            fields.append("velocity_z")
-        return tuple(dict.fromkeys(fields))
-
-    def start(self, context: LightconeContext) -> _TwoCoevalSession:
-        """Start a run, and return the session that will make the lightcone."""
-        return _TwoCoevalSession(self, context)
-
     def validate_options(
         self,
         inputs: InputParameters,
@@ -413,6 +311,22 @@ class Lightconer(ABC):
     def __init_subclass__(cls) -> None:
         """Enabe plugin-style behaviour."""
         _LIGHTCONERS[cls.__name__] = cls
+        if cls.__module__.startswith("py21cmfast."):
+            # The lightconers of 21cmFAST itself.
+            return super().__init_subclass__()
+        warnings.warn(
+            deprecation.DeprecatedWarning(
+                "Lightconer",
+                deprecated_in=_DEPRECATED_IN,
+                removed_in="5.0.0",
+                details=(
+                    f"{cls.__name__} is a subclass of py21cmfast.lightconers.Lightconer, "
+                    "which is deprecated. It still works, but new lightconers should "
+                    "follow py21cmfast.lightconers.LightconerProtocol instead."
+                ),
+            ),
+            stacklevel=2,
+        )
         return super().__init_subclass__()
 
 
@@ -457,56 +371,6 @@ class _CosmoParams:
     """The part of a CosmoParams that a v4.3 lightconer may use."""
 
     cosmo: Any = attrs.field()
-
-
-@attrs.define(kw_only=True, slots=False)
-class RectilinearLightconer(Lightconer):
-    """The class rectilinear lightconer."""
-
-    index_offset: int = attrs.field()
-    line_of_sight_axis: int = attrs.field(
-        default=-1, converter=int, validator=attrs.validators.in_([-1, 0, 1, 2])
-    )
-
-    @index_offset.default
-    def _index_offset_default(self) -> int:
-        # While it probably makes more sense to use zero as the default offset,
-        # we use n_lightcone to maintain default backwards compatibility.
-        return len(self.lc_distances)
-
-    def coeval_subselect(
-        self, lcd: Quantity[pixel], coeval: np.ndarray, coeval_res: Quantity[_LENGTH]
-    ):
-        """Sub-select the coeval slice corresponding to this coeval distance."""
-        # This makes the back of the lightcone exactly line up with the back of the
-        # coeval box at that redshift, modulo the index_offset.
-        lcpix = self.get_lc_distances_in_pixels(coeval_res)
-        lcidx = int((lcpix.max() - lcd + 1 * pixel).to_value(pixel))
-        return coeval.take(-lcidx + self.index_offset, axis=2, mode="wrap")
-
-    def construct_lightcone(
-        self,
-        lcd: np.ndarray,
-        box: np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray]:
-        """Construct slices of the lightcone between two coevals."""
-        return box
-
-    def construct_los_velocity_lightcone(
-        self,
-        lcd: np.ndarray,
-        velocity: np.ndarray,
-    ) -> np.ndarray:
-        """Construct slices of the lightcone between two coevals."""
-        return velocity
-
-    def get_shape(self, simulation_options: SimulationOptions) -> tuple[int, int, int]:
-        """Get the shape of the lightcone."""
-        return (
-            simulation_options.HII_DIM,
-            simulation_options.HII_DIM,
-            len(self.lc_distances),
-        )
 
 
 def _dimensionless(x: np.ndarray | Quantity) -> np.ndarray:

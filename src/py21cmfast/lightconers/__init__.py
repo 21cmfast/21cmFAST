@@ -1,21 +1,20 @@
 """Classes that make lightcones from the coeval boxes of a simulation.
 
-What :func:`~py21cmfast.run_lightcone` will expect of the object that makes the
-lightcone is defined in :mod:`~py21cmfast.lightconers.protocol`
+:func:`~py21cmfast.run_lightcone` takes a *lightconer*: an object that is given the
+fields of each node redshift in turn, and returns the lightcone piece by piece. What
+such an object must provide is defined in :mod:`~py21cmfast.lightconers.protocol`
 (:class:`LightconerProtocol`).
 """
 
 from ._base import (
     CoevalSnapshot,
+    LegacyLightconerAPI,
+    LightconerSpec,
     context_from_inputs,
     redshift_interpolation,
     slices_between,
 )
-from ._legacy import (
-    AngularLightconer,
-    Lightconer,
-    RectilinearLightconer,
-)
+from ._legacy import _LIGHTCONERS, AngularLightconer, Lightconer
 from ._prepare import prepare_lightconer
 from .protocol import (
     Chunk,
@@ -24,16 +23,20 @@ from .protocol import (
     LightconeSession,
     Snapshot,
 )
+from .rectilinear import RectilinearLightconer, RectilinearSession
 
 __all__ = [
     "AngularLightconer",
     "Chunk",
     "CoevalSnapshot",
+    "LegacyLightconerAPI",
     "LightconeContext",
     "LightconeSession",
     "Lightconer",
     "LightconerProtocol",
+    "LightconerSpec",
     "RectilinearLightconer",
+    "RectilinearSession",
     "Snapshot",
     "context_from_inputs",
     "prepare_lightconer",
@@ -43,6 +46,11 @@ __all__ = [
 
 # The classes are part of this package, wherever in it they are defined. Their full
 # name is also recorded in files (by tuesday), so it should not change.
-for _cls in (Lightconer, RectilinearLightconer, AngularLightconer):
+for _cls in (Lightconer, RectilinearLightconer, RectilinearSession, AngularLightconer):
     _cls.__module__ = __name__
 del _cls
+
+# The lightconers of 21cmFAST count as (virtual) subclasses of the base class of
+# v4.3, so that ``isinstance(lightconer, Lightconer)`` remains true for them.
+Lightconer.register(RectilinearLightconer)
+_LIGHTCONERS["RectilinearLightconer"] = RectilinearLightconer
