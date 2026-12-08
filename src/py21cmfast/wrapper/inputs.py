@@ -29,8 +29,9 @@ from attrs import asdict, evolve, validators
 from attrs import field as _field
 from cyclopts import Parameter
 
+import py21cmfast.c_21cmfast as lib
+
 from .._cfg import config
-from ..c_21cmfast import ffi
 from ._utils import snake_to_camel
 from .classy_interface import (
     compute_rms,
@@ -205,11 +206,6 @@ class InputStruct:
     .. warning:: This class will *not* deal well with parameters of the struct which are
                  pointers. All parameters should be primitive types, except for strings,
                  which are dealt with specially.
-
-    Parameters
-    ----------
-    ffi : cffi object
-        The ffi object from any cffi-wrapped library.
     """
 
     _subclasses: ClassVar = {}
@@ -274,12 +270,6 @@ class InputStruct:
         cdict = self.cdict
         for k in self._struct.fieldnames:
             val = cdict[k]
-
-            # TODO: is this really required here? (I don't think the wrapper can satisfy this condition)
-            if isinstance(val, str):
-                # If it is a string, need to convert it to C string ourselves.
-                val = self.ffi.new("char[]", val.encode())
-
             setattr(self._struct.cstruct, k, val)
 
         return self._struct.cstruct
@@ -396,10 +386,10 @@ class Table1D:
     @cached_property
     def _cstruct(self):
         """Cached pointer to the memory of the object in C."""
-        ctab = ffi.new("Table1D *")
+        ctab = lib.Table1D()
         ctab.size = self.size
-        ctab.x_values = ffi.cast("double *", ffi.from_buffer(self.x_values))
-        ctab.y_values = ffi.cast("double *", ffi.from_buffer(self.y_values))
+        ctab.set_x_values(self.x_values)
+        ctab.set_y_values(self.y_values)
         return ctab
 
 
@@ -467,14 +457,18 @@ class CosmoTables:
     @cached_property
     def _cstruct(self) -> StructWrapper:
         """The object pointing to the memory accessed by C-code for this struct."""
-        for k in self._struct.fieldnames:
+        cstruct = self._struct.cstruct
+        for k in self._struct.primitive_fields:
             val = getattr(self, k)
-            if isinstance(val, Table1D):
-                setattr(self._struct.cstruct, k, val._cstruct)
-            elif isinstance(val, (float, bool)) or val is not None:
-                setattr(self._struct.cstruct, k, val)
-
-        return self._struct.cstruct
+            if val is not None:
+                # The binding's fields take only their own Python type, so convert values
+                # such as the NumPy booleans and floats that come back from files.
+                setattr(cstruct, k, type(getattr(cstruct, k))(val))
+        for k in self._struct.pointer_fields:
+            val = getattr(self, k)
+            if val is not None:
+                getattr(cstruct, f"set_{k}")(val._cstruct)
+        return cstruct
 
     def clone(self, **kwargs):
         """Make a fresh copy of the instance with arbitrary parameters updated."""

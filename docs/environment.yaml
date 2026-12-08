@@ -3,6 +3,7 @@ channels:
   - defaults
 
 dependencies:
+  - python=3.12
   - pip
   - ipython
   - numpydoc
@@ -14,14 +15,14 @@ dependencies:
   - ipykernel
   - gsl
   - fftw
+  - pkg-config
+  - llvm-openmp
   - pip:
     - furo
     - setuptools_scm
-    - bidict
     - cosmotile
     - nbsphinx
     - nbconvert>=6.4.5
-    - cffi
     - sphinx-design
     - sphinx-copybutton
     - sphinx-autoapi

@@ -20,6 +20,9 @@ jobs:
       PYTHON: ${{ matrix.python-version }}
       OS: ${{ matrix.os }}
       CC: ${{ matrix.compiler }}
+      # clang needs clang++. With gcc we ask for g++, which on macOS is Apple's clang++:
+      # the build allows that pair (see docs/installation.rst).
+      CXX: ${{ matrix.compiler == 'clang' && 'clang++' || 'g++' }}
     name: Test Suite
     runs-on: ${{ matrix.os }}
     strategy:

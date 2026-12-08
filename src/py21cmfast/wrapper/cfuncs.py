@@ -9,8 +9,9 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.interpolate import interp1d
 
+import py21cmfast.c_21cmfast as lib
+
 from .._cfg import config
-from ..c_21cmfast import ffi, lib
 from ..drivers._global_initialization import init_c_state
 from ..drivers.global_evolution import GlobalEvolution, run_global_evolution
 from ..drivers.lightcone import LightCone
@@ -246,12 +247,9 @@ def compute_mturns(
                 f"Got {redshifts_shape} and {current_shape}."
             )
 
-    M_turn_acg_ffi = ffi.new("float *")
-    M_turn_mcg_ffi = ffi.new("float *")
-
     def _scalar_call(z, j, v, g, zr):
-        lib.compute_mturns(z, j, v, g, zr, M_turn_acg_ffi, M_turn_mcg_ffi)
-        return M_turn_acg_ffi[0], M_turn_mcg_ffi[0]
+        # The nanobind binding returns (M_turn_acg, M_turn_mcg) as a tuple.
+        return lib.compute_mturns(z, j, v, g, zr)
 
     vfunc = np.vectorize(_scalar_call, otypes=[np.float32, np.float32])
     M_turn_acg, M_turn_mcg = vfunc(
@@ -309,14 +307,10 @@ def compute_tau(
     redshifts = np.array(redshifts, dtype="float32")
     global_xHI = np.array(global_xHI, dtype="float32")
 
-    z = ffi.cast("float *", ffi.from_buffer(redshifts))
-    xHI = ffi.cast("float *", ffi.from_buffer(global_xHI))
-
     # Run the C code
     return lib.ComputeTau(
-        len(redshifts),
-        z,
-        xHI,
+        redshifts,
+        global_xHI,
         z_re_HeII,
     )
 
@@ -397,30 +391,22 @@ def compute_luminosity_function(
     Muvfunc_acg = np.zeros((len(redshifts), nbins))
     Mhfunc_acg = np.zeros((len(redshifts), nbins))
 
-    c_Muvfunc_acg = ffi.cast("double *", ffi.from_buffer(Muvfunc_acg))
-    c_Mhfunc_acg = ffi.cast("double *", ffi.from_buffer(Mhfunc_acg))
-    c_lfunc_acg = ffi.cast("double *", ffi.from_buffer(lfunc_acg))
-
     lfunc_mcg = np.zeros((len(redshifts), nbins))
     Muvfunc_mcg = np.zeros((len(redshifts), nbins))
     Mhfunc_mcg = np.zeros((len(redshifts), nbins))
 
-    c_Muvfunc_mcg = ffi.cast("double *", ffi.from_buffer(Muvfunc_mcg))
-    c_Mhfunc_mcg = ffi.cast("double *", ffi.from_buffer(Mhfunc_mcg))
-    c_lfunc_mcg = ffi.cast("double *", ffi.from_buffer(lfunc_mcg))
-
     if component in ("both", "acg"):
         # Run the C code
+        # The binding takes the number of redshifts from the length of the array
         errcode = lib.ComputeLF(
             nbins,
             1,
-            len(redshifts),
-            ffi.cast("double *", ffi.from_buffer(redshifts)),
-            ffi.cast("double *", ffi.from_buffer(mturns_acg)),
-            ffi.cast("double *", ffi.from_buffer(mturns_mcg)),
-            c_Muvfunc_acg,
-            c_Mhfunc_acg,
-            c_lfunc_acg,
+            redshifts,
+            mturns_acg,
+            mturns_mcg,
+            Muvfunc_acg,
+            Mhfunc_acg,
+            lfunc_acg,
         )
 
         _process_exitcode(
@@ -435,16 +421,16 @@ def compute_luminosity_function(
 
     if component in ("both", "mcg"):
         # Run the C code
+        # The binding takes the number of redshifts from the length of the array
         errcode = lib.ComputeLF(
             nbins,
             2,
-            len(redshifts),
-            ffi.cast("double *", ffi.from_buffer(redshifts)),
-            ffi.cast("double *", ffi.from_buffer(mturns_acg)),
-            ffi.cast("double *", ffi.from_buffer(mturns_mcg)),
-            c_Muvfunc_mcg,
-            c_Mhfunc_mcg,
-            c_lfunc_mcg,
+            redshifts,
+            mturns_acg,
+            mturns_mcg,
+            Muvfunc_mcg,
+            Mhfunc_mcg,
+            lfunc_mcg,
         )
 
         _process_exitcode(
@@ -544,14 +530,13 @@ def evaluate_sigma(
     Uses the 21cmfast backend
     """
     masses = masses.astype("f8")
-    sigma = np.zeros_like(masses)
-    dsigmasq = np.zeros_like(masses)
+    sigma = np.zeros_like(masses, dtype="f8")
+    dsigmasq = np.zeros_like(masses, dtype="f8")
 
     lib.get_sigma(
-        masses.size,
-        ffi.cast("double *", ffi.from_buffer(masses)),
-        ffi.cast("double *", ffi.from_buffer(sigma)),
-        ffi.cast("double *", ffi.from_buffer(dsigmasq)),
+        masses,
+        sigma,
+        dsigmasq,
     )
 
     return sigma, dsigmasq
@@ -592,7 +577,9 @@ def get_delta_crit(*, inputs: InputParameters, mass: float, redshift: float):
     """Get the critical collapse density given a mass, redshift and parameters."""
     sigma, _ = evaluate_sigma(inputs=inputs, masses=np.array([mass]))
     growth = get_growth_factor(inputs=inputs, redshift=redshift)
-    return get_delta_crit_nu(inputs.matter_options.cdict["HMF"], sigma[0], growth)
+    return get_delta_crit_nu(
+        inputs.matter_options.cdict["HMF"], float(sigma[0]), growth
+    )
 
 
 def get_delta_crit_nu(hmf_int_flag: int, sigma: float, growth: float):
@@ -621,10 +608,9 @@ def evaluate_condition_integrals(
     lib.get_condition_integrals(
         redshift,
         redshift_prev if redshift_prev is not None else -1,
-        cond_array.size,
-        ffi.cast("double *", ffi.from_buffer(cond_array)),
-        ffi.cast("double *", ffi.from_buffer(n_halo)),
-        ffi.cast("double *", ffi.from_buffer(m_coll)),
+        cond_array,
+        n_halo,
+        m_coll,
     )
 
     return n_halo, m_coll
@@ -652,12 +638,10 @@ def integrate_chmf_interval(
     lib.get_halo_chmf_interval(
         redshift,
         redshift_prev if redshift_prev is not None else -1,
-        len(cond_values),
-        ffi.cast("double *", ffi.from_buffer(cond_values)),
-        len(lnm_lower),
-        ffi.cast("double *", ffi.from_buffer(lnm_lower)),
-        ffi.cast("double *", ffi.from_buffer(lnm_upper)),
-        ffi.cast("double *", ffi.from_buffer(out_prob)),
+        cond_values,
+        lnm_lower,
+        lnm_upper,
+        out_prob,
     )
 
     return out_prob
@@ -688,10 +672,9 @@ def evaluate_inverse_table(
     lib.get_halomass_at_probability(
         redshift,
         redshift_prev,
-        cond_array.size,
-        ffi.cast("double *", ffi.from_buffer(cond_array)),
-        ffi.cast("double *", ffi.from_buffer(probabilities)),
-        ffi.cast("double *", ffi.from_buffer(masses)),
+        cond_array,
+        probabilities,
+        masses,
     )
 
     return masses
@@ -712,10 +695,9 @@ def evaluate_FgtrM_cond(
     lib.get_conditional_fcoll_eps(
         redshift,
         R,
-        densities.size,
-        ffi.cast("double *", ffi.from_buffer(densities)),
-        ffi.cast("double *", ffi.from_buffer(fcoll)),
-        ffi.cast("double *", ffi.from_buffer(dfcoll)),
+        densities,
+        fcoll,
+        dfcoll,
     )
     return fcoll, dfcoll
 
@@ -777,12 +759,11 @@ def evaluate_SFRD_z(
     sfrd_mcg = np.zeros_like(redshifts)
 
     lib.get_unconditional_sfrd(
-        redshifts.size,
-        ffi.cast("double *", ffi.from_buffer(redshifts)),
-        ffi.cast("double *", ffi.from_buffer(log10mturns_acg)),
-        ffi.cast("double *", ffi.from_buffer(log10mturns_mcg)),
-        ffi.cast("double *", ffi.from_buffer(sfrd_acg)),
-        ffi.cast("double *", ffi.from_buffer(sfrd_mcg)),
+        redshifts,
+        log10mturns_acg,
+        log10mturns_mcg,
+        sfrd_acg,
+        sfrd_mcg,
     )
     if not inputs.astro_options.USE_MCGS:
         sfrd_mcg = None
@@ -847,12 +828,11 @@ def evaluate_Nion_z(
     nion_mcg = np.zeros_like(redshifts)
 
     lib.get_unconditional_nion(
-        redshifts.size,
-        ffi.cast("double *", ffi.from_buffer(redshifts)),
-        ffi.cast("double *", ffi.from_buffer(log10mturns_acg)),
-        ffi.cast("double *", ffi.from_buffer(log10mturns_mcg)),
-        ffi.cast("double *", ffi.from_buffer(nion_acg)),
-        ffi.cast("double *", ffi.from_buffer(nion_mcg)),
+        redshifts,
+        log10mturns_acg,
+        log10mturns_mcg,
+        nion_acg,
+        nion_mcg,
     )
 
     if not inputs.astro_options.USE_MCGS:
@@ -932,12 +912,11 @@ def evaluate_SFRD_cond(
     lib.get_conditional_sfrd(
         redshift,
         radius,
-        densities.size,
-        ffi.cast("double *", ffi.from_buffer(densities)),
+        densities,
         log10mturn_acg,
         log10mturn_mcg,
-        ffi.cast("double *", ffi.from_buffer(sfrd_acg)),
-        ffi.cast("double *", ffi.from_buffer(sfrd_mcg)),
+        sfrd_acg,
+        sfrd_mcg,
     )
 
     if not inputs.astro_options.USE_MCGS:
@@ -1018,12 +997,11 @@ def evaluate_Nion_cond(
     lib.get_conditional_nion(
         redshift,
         radius,
-        densities.size,
-        ffi.cast("double *", ffi.from_buffer(densities)),
+        densities,
         log10mturn_acg,
         log10mturn_mcg,
-        ffi.cast("double *", ffi.from_buffer(nion_acg)),
-        ffi.cast("double *", ffi.from_buffer(nion_mcg)),
+        nion_acg,
+        nion_mcg,
     )
 
     if not inputs.astro_options.USE_MCGS:
@@ -1100,11 +1078,10 @@ def evaluate_Xray_cond(
     lib.get_conditional_xray_emissivity(
         redshift,
         radius,
-        densities.size,
-        ffi.cast("double *", ffi.from_buffer(densities)),
+        densities,
         log10mturn_acg,
         log10mturn_mcg,
-        ffi.cast("double *", ffi.from_buffer(xray_emissivity)),
+        xray_emissivity,
     )
 
     return xray_emissivity
@@ -1126,8 +1103,7 @@ def sample_halos_from_conditions(
 
     n_cond = cond_array.size
     # all coordinates zero
-    crd_in = np.zeros(3 * n_cond).astype("f4")
-
+    crd_in = np.zeros((n_cond, 3)).astype("f4")
     cond_array = cond_array.astype("f4")
     nhalo_out = np.zeros(1).astype("i4")
     N_out = np.zeros(n_cond).astype("i4")
@@ -1135,22 +1111,26 @@ def sample_halos_from_conditions(
     exp_M = np.zeros(n_cond).astype("f8")
     exp_N = np.zeros(n_cond).astype("f8")
     halomass_out = np.zeros(buffer_size).astype("f4")
-    halocrd_out = np.zeros(int(3 * buffer_size)).astype("i4")
+    # float32, as single_test_sample declares; an int32 array would be converted into a
+    # temporary copy by nanobind (upstream reinterprets an int buffer through a float cast).
+    halocrd_out = np.zeros((buffer_size, 3)).astype("f4")
 
-    lib.single_test_sample(
+    status = lib.single_test_sample(
         inputs.random_seed,
-        n_cond,
-        ffi.cast("float *", cond_array.ctypes.data),
-        ffi.cast("float *", crd_in.ctypes.data),
+        cond_array,
+        crd_in,
         redshift,
         z_prev,
-        ffi.cast("int *", nhalo_out.ctypes.data),
-        ffi.cast("int *", N_out.ctypes.data),
-        ffi.cast("double *", exp_N.ctypes.data),
-        ffi.cast("double *", M_out.ctypes.data),
-        ffi.cast("double *", exp_M.ctypes.data),
-        ffi.cast("float *", halomass_out.ctypes.data),
-        ffi.cast("float *", halocrd_out.ctypes.data),
+        nhalo_out,
+        N_out,
+        exp_N,
+        M_out,
+        exp_M,
+        halomass_out,
+        halocrd_out,
+    )
+    _process_exitcode(
+        status, lib.single_test_sample, (inputs.random_seed, redshift, z_prev)
     )
 
     return {
@@ -1269,26 +1249,28 @@ def convert_halo_properties(
     z_re_grid = z_re_grid.astype("f4")
     Gamma12_grid = Gamma12_grid.astype("f4")
 
+    # The nanobind binding checks the sizes, so the arrays keep their shapes and the
+    # outputs below are returned in the shape of the input halo_masses, as upstream.
     halo_masses = halo_masses.astype("f4")
     halo_coords = halo_coords.astype("f4")
     star_rng = star_rng.astype("f4")
     sfr_rng = sfr_rng.astype("f4")
     xray_rng = xray_rng.astype("f4")
 
-    lib.test_halo_props(
+    status = lib.test_halo_props(
         redshift,
-        ffi.cast("float *", vcb_grid.ctypes.data),
-        ffi.cast("float *", J_21_LW_grid.ctypes.data),
-        ffi.cast("float *", z_re_grid.ctypes.data),
-        ffi.cast("float *", Gamma12_grid.ctypes.data),
-        n_halos,
-        ffi.cast("float *", halo_masses.ctypes.data),
-        ffi.cast("float *", halo_coords.ctypes.data),
-        ffi.cast("float *", star_rng.ctypes.data),
-        ffi.cast("float *", sfr_rng.ctypes.data),
-        ffi.cast("float *", xray_rng.ctypes.data),
-        ffi.cast("float *", out_buffer.ctypes.data),
+        vcb_grid,
+        J_21_LW_grid,
+        z_re_grid,
+        Gamma12_grid,
+        halo_masses,
+        halo_coords,
+        star_rng,
+        sfr_rng,
+        xray_rng,
+        out_buffer,
     )
+    _process_exitcode(status, lib.test_halo_props, (redshift, n_halos))
 
     out_buffer = out_buffer.reshape(n_halos, 11)
 

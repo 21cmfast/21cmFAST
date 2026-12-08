@@ -8,6 +8,14 @@
 #include "OutputStructs.h"
 #include "indexing.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 int ComputeInitialConditions(random_huge random_seed, InitialConditions *boxes);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -27,10 +27,10 @@ import deprecation
 import numpy as np
 from astropy import units as un
 from astropy.cosmology import z_at_value
-from bidict import bidict
+
+import py21cmfast.c_21cmfast as lib
 
 from .._cfg import config
-from ..c_21cmfast import lib
 from .arrays import Array, expose_arrays
 from .exceptions import _process_exitcode
 from .inputs import (
@@ -117,8 +117,6 @@ class OutputStruct(ABC):
     _meta = False
     _c_compute_function = None
     _compat_hash = _HashType.full
-
-    _TYPEMAP = bidict({"float32": "float *", "float64": "double *", "int32": "int *"})
 
     inputs: InputParameters = attrs.field(
         validator=attrs.validators.instance_of(InputParameters)
@@ -256,8 +254,13 @@ class OutputStruct(ABC):
                 self._struct.expose_to_c(array, name)
 
         for k in self._struct.primitive_fields:
-            if getattr(self, k) is not None:
-                setattr(self._cstruct, k, getattr(self, k))
+            value = getattr(self, k)
+            if value is not None:
+                # Scalars read back from a file are NumPy scalars, and the binding's
+                # integer fields do not accept all of them (numpy.bool_, for one).
+                if isinstance(value, np.generic):
+                    value = value.item()
+                setattr(self._cstruct, k, value)
 
     def pull_from_backend(self):
         """Sync the current state of the object with the underlying C-struct.

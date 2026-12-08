@@ -2,10 +2,12 @@
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 import yaml
 
 import py21cmfast as p21
+from py21cmfast import c_21cmfast as lib
 from py21cmfast._cfg import Config, ConfigurationError
 
 
@@ -97,3 +99,33 @@ def test_config_load_missing(cfgdir, restore_backend):
     for k, v in Config._defaults.items():
         if k != "direc":
             assert loaded[k] == v
+
+
+@pytest.mark.parametrize("key", ["wisdoms_path", "external_table_path"])
+def test_long_paths_reach_the_backend(key, tmp_path):
+    """A path far longer than 200 characters reaches C unchanged.
+
+    The C struct holds each path in a fixed buffer, which once took only 199
+    characters, so that a package installed under a long prefix could not be imported.
+    """
+    path = tmp_path.joinpath(*["a-directory-with-a-long-name"] * 12)
+    assert len(str(path)) > 300
+    with p21.config.use(**{key: path}):
+        assert getattr(lib.get_config_settings(), f"get_{key}")() == str(path)
+
+
+@pytest.mark.parametrize("key", ["wisdoms_path", "external_table_path"])
+def test_too_long_path_raises(key):
+    """A path longer than the C buffer raises a clear error and changes nothing."""
+    before = p21.config[key]
+    with pytest.raises(ValueError, match=f"{key} is longer than 4095 characters"):
+        p21.config[key] = "/" + "a" * 4095
+    assert p21.config[key] == before
+    assert getattr(lib.get_config_settings(), f"get_{key}")() == str(before)
+
+
+@pytest.mark.parametrize("value", [1, 0, np.True_, np.False_])
+def test_flag_takes_integers_and_numpy_booleans(value):
+    """A flag can be set from 0, 1 or a NumPy boolean, as under CFFI."""
+    with p21.config.use(EXTRA_EMISSIVITY_FIELDS=value):
+        assert lib.get_config_settings().EXTRA_EMISSIVITY_FIELDS is bool(value)

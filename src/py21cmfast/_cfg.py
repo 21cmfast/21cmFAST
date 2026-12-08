@@ -10,9 +10,10 @@ from typing import ClassVar
 import deprecation
 import yaml as pyyaml
 
+import py21cmfast.c_21cmfast as lib
+
 from . import yaml
 from ._data import _DATA_PATH
-from .c_21cmfast import ffi, lib
 from .wrapper.structs import StructInstanceWrapper
 
 
@@ -39,11 +40,6 @@ class Config(dict):
         "EXTRA_HALOBOX_FIELDS": "EXTRA_EMISSIVITY_FIELDS",
     }
 
-    # The C config_settings struct is process-global, but string values are stored in
-    # char buffers allocated by cffi. Keep the most recent buffer for each key alive
-    # here, so the struct never points at memory freed with a collected instance.
-    _c_string_buffers: ClassVar[dict] = {}
-
     def __init__(self, *args, file_name: str | Path | None = None, **kwargs):
         if args:
             args = (self._translate_deprecated(dict(args[0])), *args[1:])
@@ -52,7 +48,7 @@ class Config(dict):
         super().__init__(*args, **kwargs)
         self.file_name = file_name
         # keep the config settings from the C library here
-        self._c_config_settings = StructInstanceWrapper(lib.config_settings, ffi)
+        self._c_config_settings = StructInstanceWrapper(lib.get_config_settings())
 
         for k, v in self._defaults.items():
             if k not in self:
@@ -76,19 +72,24 @@ class Config(dict):
     def __setitem__(self, key, value):
         """Set an item in the config. Also updating the backend if it exists there."""
         key = self._resolve_deprecated_key(key)
-        super().__setitem__(key, value)
+        # The backend first, so that a value it refuses (a path too long for its buffer)
+        # leaves the configuration as it was.
         if key in self._c_config_settings:
             self._pass_to_backend(key, value)
+        super().__setitem__(key, value)
 
     def _pass_to_backend(self, key, value):
         """Set the value in the backend."""
-        # we should possibly do a typemap for the ffi
-        if isinstance(value, Path | str):
-            buffer = ffi.new("char[]", str(value).encode())
-            Config._c_string_buffers[key] = buffer
-            setattr(self._c_config_settings, key, buffer)
-        else:
-            setattr(self._c_config_settings, key, value)
+        if isinstance(value, Path):
+            value = str(value)
+        elif isinstance(getattr(self._c_config_settings, key), bool) and value in (
+            0,
+            1,
+        ):
+            # The binding's bool fields refuse 0, 1 and NumPy booleans, which CFFI took
+            # (a configuration file can hold 0 or 1 for a flag).
+            value = bool(value)
+        setattr(self._c_config_settings, key, value)
 
     @contextlib.contextmanager
     def use(self, **kwargs):

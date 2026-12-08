@@ -5,6 +5,8 @@ from collections import OrderedDict
 from itertools import chain
 from typing import Any, ClassVar
 
+import attrs
+import numpy as np
 import pytest
 from astropy.cosmology import Planck15, Planck18
 
@@ -24,6 +26,7 @@ from py21cmfast.input_serialization import (
 )
 from py21cmfast.wrapper import inputs as inputs_module
 from py21cmfast.wrapper.inputs import CosmoTables, Table1D
+from py21cmfast.wrapper.structs import StructWrapper
 
 _TEMPLATES = tmpl.list_templates()
 _ALL_ALIASES = list(chain.from_iterable(t["aliases"] for t in _TEMPLATES))
@@ -167,6 +170,30 @@ class TestCosmoTables:
         """Test bad inputs."""
         with pytest.raises(ValueError, match="Cannot instantiate"):
             CosmoParams.new("")
+
+    def test_fields_match_the_c_struct(self):
+        """Each field of CosmoTables is a field of the C struct, and the other way round.
+
+        _cstruct passes the fields that the C struct has, so a field on one side only
+        would otherwise be dropped without a word.
+        """
+        struct = StructWrapper("CosmoTables")
+        assert {f.name for f in attrs.fields(CosmoTables)} == set(
+            struct.primitive_fields
+        ) | set(struct.pointer_fields)
+
+    def test_values_reach_c(self):
+        """Every value reaches C, including the NumPy scalars read back from files."""
+        tables = CosmoTables(
+            transfer_density=self.transfer_vcb,
+            ps_norm=np.float64(0.8),
+            USE_SIGMA_8=np.True_,
+            V_CB_AVG=np.float64(25.0),
+        )
+        cstruct = tables._cstruct
+        assert cstruct.ps_norm == 0.8
+        assert cstruct.USE_SIGMA_8 is True
+        assert cstruct.V_CB_AVG == 25.0
 
 
 class TestCosmoParams:
