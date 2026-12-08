@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from astropy.units import Mpc
 
-from .protocol import LightconeContext
+from .protocol import LightconeContext, Snapshot
 
 if TYPE_CHECKING:
     from ..wrapper.inputs import InputParameters, SimulationOptions
@@ -108,6 +110,29 @@ class CoevalSnapshot:
         return self._boxes[field]
 
 
+class _SnapshotAsCoeval:
+    """A snapshot that looks like a Coeval, for lightconers written for v4.3."""
+
+    def __init__(
+        self,
+        snapshot: Snapshot,
+        simulation_options: Any,
+        cosmo_params: Any,
+    ):
+        self._snapshot = snapshot
+        self.redshift = snapshot.redshift
+        self.simulation_options = simulation_options
+        self.cosmo_params = cosmo_params
+
+    def __getattr__(self, name: str) -> np.ndarray:
+        if name.startswith("_"):
+            raise AttributeError(name)
+        try:
+            return self._snapshot[name]
+        except KeyError as e:
+            raise AttributeError(name) from e
+
+
 def box_shape_of(simulation_options: SimulationOptions) -> tuple[int, int, int]:
     """Return the shape of the (low-resolution) coeval boxes of a simulation."""
     n = int(simulation_options.HII_DIM)
@@ -135,6 +160,17 @@ def context_from_inputs(
         box_shape=box_shape_of(inputs.simulation_options),
         cell_size=inputs.simulation_options.cell_size,
         node_redshifts=node_redshifts,
+    )
+
+
+def _options_from_context(context: LightconeContext) -> SimpleNamespace:
+    """Return the parts of a SimulationOptions that a v4.3 lightconer may use."""
+    n = context.box_shape[0]
+    return SimpleNamespace(
+        HII_DIM=n,
+        BOX_LEN=(n * context.cell_size).to_value(Mpc),
+        NON_CUBIC_FACTOR=context.box_shape[2] / n,
+        cell_size=context.cell_size,
     )
 
 

@@ -6,7 +6,9 @@ inherit from anything in 21cmFAST), to check that the driver assumes nothing mor
 
 import dataclasses
 from collections import deque
+from types import SimpleNamespace
 
+import attrs
 import numpy as np
 import pytest
 from astropy import units as un
@@ -14,9 +16,13 @@ from astropy.cosmology import FLRW
 
 import py21cmfast as p21c
 from py21cmfast import lightconers as lcn
+from py21cmfast.drivers.lightcone import LightCone
 from py21cmfast.lightconers import (
     Chunk,
     CoevalSnapshot,
+    LightconeContext,
+    LightconerProtocol,
+    LightconeSession,
     Snapshot,
     prepare_lightconer,
 )
@@ -120,6 +126,106 @@ class QuadraticSession:
                     yield Chunk(quantity, (~mask, int(i)), values[~mask])
 
 
+def _fake_snapshots(redshifts, context, coefficients=(3.0, -2e-3, 4e-7), seed=0):
+    """Snapshots of a field that is quadratic in distance (times a random box)."""
+    rng = np.random.default_rng(seed)
+    pattern = rng.uniform(1, 2, size=context.box_shape)
+    a, b, c = coefficients
+
+    def amplitude(distance):
+        return a + b * distance + c * distance**2
+
+    snapshots = [
+        SimpleNamespace(
+            redshift=z,
+            brightness_temp=pattern
+            * amplitude(context.cosmo.comoving_distance(z).to_value(un.Mpc)),
+        )
+        for z in redshifts
+    ]
+    return [CoevalSnapshot(s) for s in snapshots], pattern, amplitude
+
+
+@pytest.fixture(scope="module")
+def small_context(default_cosmo_params):
+    return LightconeContext(
+        cosmo=default_cosmo_params.cosmo,
+        box_shape=(6, 6, 6),
+        cell_size=2 * un.Mpc,
+        node_redshifts=(9.0, 8.5, 8.0, 7.5, 7.0),
+    )
+
+
+def _fill(lightconer, snapshots, context):
+    """Run the loop of the driver, without a simulation."""
+    session = lightconer.start(context)
+    out = {q: np.full(session.shape, np.nan) for q in lightconer.quantities}
+    counts = np.zeros(session.shape, dtype=int)
+    for snapshot in snapshots:
+        for quantity, index, values in session.ingest(snapshot):
+            out[quantity][index] = values
+            counts[index] += 1
+    for quantity, index, values in session.finish():
+        out[quantity][index] = values
+        counts[index] += 1
+    return out, counts
+
+
+@pytest.mark.parametrize("split", ["rows", "mask"])
+def test_quadratic_lightconer_is_exact(small_context, split):
+    """A lightconer that uses three snapshots per slice works in the driver's loop."""
+    cosmo = small_context.cosmo
+    snapshots, pattern, amplitude = _fake_snapshots(
+        small_context.node_redshifts, small_context
+    )
+    distances = (
+        np.arange(
+            cosmo.comoving_distance(7.0).to_value(un.Mpc),
+            cosmo.comoving_distance(9.0).to_value(un.Mpc),
+            2.0,
+        )
+        * un.Mpc
+    )
+    quad = QuadraticLightconer(lc_distances=distances, cosmo=cosmo, split=split)
+    assert isinstance(quad, LightconerProtocol)
+    assert isinstance(quad.start(small_context), LightconeSession)
+
+    out, counts = _fill(quad, snapshots, small_context)
+
+    # Every cell of the lightcone was returned exactly once.
+    assert np.all(counts == 1)
+    index = np.arange(len(distances)) % 6
+    expected = pattern[:, :, index] * amplitude(distances.value)
+    np.testing.assert_allclose(out["brightness_temp"], expected, rtol=1e-10)
+
+    # The lightconer of 21cmFAST interpolates linearly, which is not exact here.
+    rect = p21c.RectilinearLightconer(lc_distances=distances, cosmo=cosmo)
+    linear, counts = _fill(rect, snapshots, small_context)
+    assert np.all(counts == 1)
+    assert not np.allclose(linear["brightness_temp"], out["brightness_temp"], rtol=1e-6)
+    np.testing.assert_allclose(
+        linear["brightness_temp"], out["brightness_temp"], rtol=1e-2
+    )
+
+
+# ======================================================================================
+# The objects of the protocol
+# ======================================================================================
+def test_rectilinear_follows_the_protocol(rectlcn, default_input_struct_lc):
+    assert isinstance(rectlcn, LightconerProtocol)
+    assert rectlcn.required_fields() == ("brightness_temp",)
+
+    context = lcn.context_from_inputs(default_input_struct_lc)
+    assert context.box_shape == (35, 35, 35)
+    assert context.cell_size == default_input_struct_lc.simulation_options.cell_size
+    assert context.node_redshifts == tuple(default_input_struct_lc.node_redshifts)
+
+    session = rectlcn.start(context)
+    assert isinstance(session, LightconeSession)
+    assert session.shape == (35, 35, len(rectlcn.lc_distances))
+    assert session.resume_depth == 1
+
+
 def test_evolve_and_required_fields(rectlcn):
     more = rectlcn.evolve(quantities=("density", "los_velocity"))
     assert more.quantities == ("density", "los_velocity")
@@ -168,6 +274,130 @@ def test_non_cubic_box_shape():
 @pytest.fixture(scope="module")
 def quad_lcn(rectlcn):
     return QuadraticLightconer(lc_distances=rectlcn.lc_distances, cosmo=rectlcn.cosmo)
+
+
+@pytest.fixture(scope="module")
+def quad_lc(quad_lcn, ic, cache, default_input_struct_lc, lc):
+    # ``lc`` is requested so that the boxes are in the cache already.
+    return p21c.run_lightcone(
+        lightconer=quad_lcn,
+        initial_conditions=ic,
+        inputs=default_input_struct_lc,
+        cache=cache,
+        regenerate=False,
+        include_dvdr_in_tau21=False,
+    )
+
+
+def test_custom_lightconer_in_run_lightcone(
+    quad_lcn, quad_lc, lc, default_input_struct_lc, cache
+):
+    """run_lightcone works with a lightconer that is not one of 21cmFAST's."""
+    from py21cmfast.io.caching import RunCache
+
+    assert isinstance(quad_lc, LightCone)
+    quad = quad_lc.lightcones["brightness_temp"]
+    linear = lc.lightcones["brightness_temp"]
+    assert quad.shape == linear.shape
+    assert np.all(quad != 0)
+    # Quadratic and linear interpolation are not the same.
+    assert not np.allclose(quad, linear, rtol=1e-4)
+
+    # The lightcone is what the lightconer makes of the boxes of the run.
+    inputs = default_input_struct_lc
+    run = RunCache.from_inputs(inputs, cache)
+    snapshots = (
+        CoevalSnapshot(run.get_coeval_at_z(index=i))
+        for i in range(len(inputs.node_redshifts))
+    )
+    expected, counts = _fill(quad_lcn, snapshots, lcn.context_from_inputs(inputs))
+    assert np.all(counts == 1)
+    np.testing.assert_array_equal(quad, expected["brightness_temp"].astype(np.float32))
+
+    for name, values in lc.global_quantities.items():
+        np.testing.assert_allclose(quad_lc.global_quantities[name], values, rtol=1e-6)
+
+
+@pytest.mark.parametrize("split", ["rows", "mask"])
+def test_custom_lightconer_resume(
+    quad_lcn, quad_lc, default_input_struct_lc, tmpdirec, cache, split
+):
+    """A run is resumed from a checkpoint by a lightconer with ``resume_depth`` 2."""
+    quad_lcn = quad_lcn.evolve(split=split)
+    fname = tmpdirec / f"lightcone_quadratic_{split}.h5"
+    kw = {
+        "lightconer": quad_lcn,
+        "inputs": default_input_struct_lc,
+        "lightcone_filename": fname,
+        "cache": cache,
+        "regenerate": False,
+        "include_dvdr_in_tau21": False,
+    }
+
+    z = np.inf
+    gen = p21c.generate_lightcone(**kw)
+    while z > 20.0:
+        iz_1, z, _, partial = next(gen)
+    gen.close()
+    assert (
+        1 < partial._last_completed_node < len(default_input_struct_lc.node_redshifts)
+    )
+
+    # What is in the file is what was made so far, and no more.
+    on_disk = LightCone.from_file(fname).lightcones["brightness_temp"]
+    done = on_disk != 0
+    assert 0 < done.sum() < done.size
+    np.testing.assert_array_equal(
+        on_disk[done], quad_lc.lightcones["brightness_temp"][done]
+    )
+
+    for iz_2, z, _, finished in p21c.generate_lightcone(**kw):  # noqa: B007
+        assert iz_2 > iz_1
+
+    np.testing.assert_array_equal(
+        finished.lightcones["brightness_temp"], quad_lc.lightcones["brightness_temp"]
+    )
+    np.testing.assert_array_equal(
+        LightCone.from_file(fname).lightcones["brightness_temp"],
+        quad_lc.lightcones["brightness_temp"],
+    )
+    np.testing.assert_allclose(
+        finished.global_quantities["brightness_temp"],
+        quad_lc.global_quantities["brightness_temp"],
+        rtol=1e-6,
+    )
+
+
+def test_resume_with_another_lightconer(
+    rectlcn, default_input_struct_lc, tmpdirec, cache, lc
+):
+    """A checkpoint cannot be resumed by a lightconer of another shape."""
+    fname = tmpdirec / "lightcone_other_shape.h5"
+    kw = {
+        "inputs": default_input_struct_lc,
+        "lightcone_filename": fname,
+        "cache": cache,
+        "regenerate": False,
+        "include_dvdr_in_tau21": False,
+    }
+    gen = p21c.generate_lightcone(lightconer=rectlcn, **kw)
+    for _ in range(3):
+        next(gen)
+    gen.close()
+
+    shorter = rectlcn.evolve(lc_distances=rectlcn.lc_distances[:-4])
+    with pytest.raises(ValueError, match="but the lightconer makes lightcones of"):
+        p21c.run_lightcone(lightconer=shorter, **kw)
+
+    other = rectlcn.evolve(quantities=("density",))
+    with pytest.raises(ValueError, match="has no 'density' lightcone"):
+        p21c.run_lightcone(lightconer=other, **kw)
+
+
+def test_unavailable_field_fails_before_the_run(quad_lcn, default_input_struct_lc):
+    lightconer = quad_lcn.evolve(quantities=("spin_temperature",))
+    with pytest.raises(ValueError, match="spin_temperature"):
+        p21c.run_lightcone(lightconer=lightconer, inputs=default_input_struct_lc)
 
 
 # ======================================================================================
@@ -259,4 +489,51 @@ def test_redshift_interpolation_mean_max():
     # Where the two values have opposite signs, the larger is taken.
     np.testing.assert_allclose(
         lcn.redshift_interpolation(2, a, b, 1, 3, kind="mean_max"), [2, 5, 2]
+    )
+
+
+def test_first_los_index():
+    from py21cmfast.drivers.lightcone import _first_los_index
+
+    assert _first_los_index((..., 4), 10) == 4
+    assert _first_los_index((..., slice(3, 7)), 10) == 3
+    assert _first_los_index((..., slice(None, None, 2)), 10) == 0
+    assert _first_los_index((..., np.array([5, 2, 8])), 10) == 2
+    # Where the chunk is along the line of sight is not always known.
+    assert _first_los_index(4, 10) is None
+    assert _first_los_index((), 10) is None
+    assert _first_los_index((..., None), 10) is None
+
+
+def test_make_checkpoint_still_works(lc, tmp_path):
+    """The method that the driver used in v4.3 writes slices from the far end."""
+    fname = tmp_path / "checkpoint.h5"
+    full = lc.lightcones["brightness_temp"]
+    n = full.shape[-1]
+
+    partial = attrs.evolve(
+        lc,
+        lightcones={"brightness_temp": np.zeros_like(full)},
+        global_quantities={
+            k: np.zeros_like(v) for k, v in lc.global_quantities.items()
+        },
+    )
+    partial.save(fname)
+
+    for lcidx, node in ((n - 5, 1), (n - 12, 2)):
+        partial.lightcones["brightness_temp"][..., lcidx:] = full[..., lcidx:]
+        for k, v in lc.global_quantities.items():
+            partial.global_quantities[k][: node + 1] = v[: node + 1]
+        partial.make_checkpoint(fname, lcidx=lcidx, node_index=node)
+        assert partial._last_completed_lcidx == lcidx
+        assert partial._last_completed_node == node
+
+    on_disk = LightCone.from_file(fname)
+    np.testing.assert_array_equal(
+        on_disk.lightcones["brightness_temp"][..., n - 12 :], full[..., n - 12 :]
+    )
+    assert np.all(on_disk.lightcones["brightness_temp"][..., : n - 12] == 0)
+    np.testing.assert_array_equal(
+        on_disk.global_quantities["brightness_temp"][:3],
+        lc.global_quantities["brightness_temp"][:3],
     )

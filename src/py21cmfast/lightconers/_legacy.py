@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any, Self
 
@@ -26,7 +26,12 @@ from ..wrapper.inputs import (
     Planck18,  # Not *quite* the same as astropy's Planck18
     SimulationOptions,
 )
-from ._base import redshift_interpolation
+from ._base import (
+    _options_from_context,
+    _SnapshotAsCoeval,
+    redshift_interpolation,
+)
+from .protocol import Chunk, LightconeContext, Snapshot
 
 if TYPE_CHECKING:
     from ..drivers.coeval import Coeval
@@ -370,6 +375,10 @@ class Lightconer(ABC):
             fields.append("velocity_z")
         return tuple(dict.fromkeys(fields))
 
+    def start(self, context: LightconeContext) -> _TwoCoevalSession:
+        """Start a run, and return the session that will make the lightcone."""
+        return _TwoCoevalSession(self, context)
+
     def validate_options(
         self,
         inputs: InputParameters,
@@ -405,6 +414,49 @@ class Lightconer(ABC):
         """Enabe plugin-style behaviour."""
         _LIGHTCONERS[cls.__name__] = cls
         return super().__init_subclass__()
+
+
+class _TwoCoevalSession:
+    """The making of a lightcone by a lightconer written for v4.3.
+
+    Each slice is made by ``Lightconer.make_lightcone_slices``, from the two
+    snapshots around it.
+    """
+
+    resume_depth = 1
+
+    def __init__(self, lightconer: Lightconer, context: LightconeContext):
+        self.lightconer = lightconer
+        # What v4.3 lightconers read from the coeval boxes they are given.
+        self._simulation_options = _options_from_context(context)
+        self._cosmo_params = _CosmoParams(context.cosmo)
+        self.shape = tuple(lightconer.get_shape(self._simulation_options))
+        self._previous = None
+
+    def ingest(self, snapshot: Snapshot) -> Iterable[Chunk]:
+        """Make the slices between this snapshot and the one before it."""
+        this = _SnapshotAsCoeval(snapshot, self._simulation_options, self._cosmo_params)
+        previous, self._previous = self._previous, this
+        if previous is None:
+            return
+
+        for quantity, idx, values in self.lightconer.make_lightcone_slices(
+            this, previous
+        ):
+            if values is not None:
+                yield Chunk(quantity, (..., idx), values)
+
+    def finish(self) -> Iterable[Chunk]:
+        """Return nothing: every slice was returned by ``ingest``."""
+        self._previous = None
+        return ()
+
+
+@attrs.frozen
+class _CosmoParams:
+    """The part of a CosmoParams that a v4.3 lightconer may use."""
+
+    cosmo: Any = attrs.field()
 
 
 @attrs.define(kw_only=True, slots=False)
