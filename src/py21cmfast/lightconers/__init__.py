@@ -4,6 +4,11 @@
 fields of each node redshift in turn, and returns the lightcone piece by piece. What
 such an object must provide is defined in :mod:`~py21cmfast.lightconers.protocol`
 (:class:`LightconerProtocol`).
+
+21cmFAST itself only comes with :class:`RectilinearLightconer`. Other lightconers,
+such as angular (and HEALPix) ones, are in the ``tuesday`` package
+(:mod:`tuesday.core.lightcones`). Until v5, :class:`AngularLightconer` can still be
+got from here, if ``tuesday`` is installed.
 """
 
 from ._base import (
@@ -14,7 +19,7 @@ from ._base import (
     redshift_interpolation,
     slices_between,
 )
-from ._legacy import _LIGHTCONERS, AngularLightconer, Lightconer
+from ._legacy import _LIGHTCONERS, Lightconer
 from ._prepare import prepare_lightconer
 from .protocol import (
     Chunk,
@@ -46,7 +51,7 @@ __all__ = [
 
 # The classes are part of this package, wherever in it they are defined. Their full
 # name is also recorded in files (by tuesday), so it should not change.
-for _cls in (Lightconer, RectilinearLightconer, RectilinearSession, AngularLightconer):
+for _cls in (Lightconer, RectilinearLightconer, RectilinearSession):
     _cls.__module__ = __name__
 del _cls
 
@@ -54,3 +59,12 @@ del _cls
 # v4.3, so that ``isinstance(lightconer, Lightconer)`` remains true for them.
 Lightconer.register(RectilinearLightconer)
 _LIGHTCONERS["RectilinearLightconer"] = RectilinearLightconer
+
+
+def __getattr__(name: str):
+    """Import the lightconers that need ``tuesday`` only when they are asked for."""
+    if name == "AngularLightconer":
+        from .angular import AngularLightconer
+
+        return AngularLightconer
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

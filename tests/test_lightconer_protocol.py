@@ -5,6 +5,7 @@ inherit from anything in 21cmFAST), to check that the driver assumes nothing mor
 """
 
 import dataclasses
+import sys
 from collections import deque
 from types import SimpleNamespace
 
@@ -648,6 +649,50 @@ def test_deprecated_make_lightcone_slices(rectlcn, default_input_struct_lc):
 
 
 # ======================================================================================
+# The angular lightconer, which is part of tuesday
+# ======================================================================================
+def test_angular_lightconer_needs_tuesday(monkeypatch):
+    """Without tuesday, asking for the AngularLightconer says what to install."""
+    monkeypatch.delitem(sys.modules, "py21cmfast.lightconers.angular", raising=False)
+    for name in list(sys.modules):
+        if name == "tuesday" or name.startswith("tuesday."):
+            monkeypatch.setitem(sys.modules, name, None)
+    monkeypatch.setitem(sys.modules, "tuesday", None)
+
+    with pytest.raises(ImportError, match="pip install tuesday-eor"):
+        _ = p21c.AngularLightconer
+    with pytest.raises(ImportError, match="pip install tuesday-eor"):
+        _ = lcn.AngularLightconer
+
+    # Everything else works without it.
+    assert p21c.RectilinearLightconer is lcn.RectilinearLightconer
+
+
+def test_angular_lightconer_from_tuesday():
+    core = pytest.importorskip("tuesday.core.lightcones")
+    assert issubclass(p21c.AngularLightconer, core.AngularLightconer)
+    assert p21c.AngularLightconer is lcn.AngularLightconer
+    assert p21c.AngularLightconer.default_cosmo is p21c.wrapper.inputs.Planck18
+
+    lightconer = p21c.AngularLightconer.between_redshifts(
+        min_redshift=6.0,
+        max_redshift=7.0,
+        resolution=2 * un.Mpc,
+        latitude=np.zeros(8),
+        longitude=np.linspace(0, 1, 8),
+        quantities=("density", "los_velocity"),
+    )
+    assert isinstance(lightconer, LightconerProtocol)
+    assert isinstance(lightconer, lcn.Lightconer)
+    assert lightconer.required_fields() == (
+        "density",
+        "velocity_x",
+        "velocity_y",
+        "velocity_z",
+    )
+
+
+# ======================================================================================
 # Smaller paths: errors, deprecated entry points and helpers
 # ======================================================================================
 def test_redshift_interpolation_mean_max():
@@ -799,3 +844,13 @@ def test_old_style_lightconer_errors(old_style_class, rectlcn, default_input_str
     # The default sub-selection of the base class is the whole box.
     box = np.ones((2, 2, 2))
     assert lcn.Lightconer.coeval_subselect(old, 1.0, box, 1.0) is box
+
+
+def test_angular_lightconer_needs_a_recent_tuesday(monkeypatch):
+    """A tuesday without the lightconers is said to be too old."""
+    core = pytest.importorskip("tuesday.core.lightcones")
+    monkeypatch.delitem(sys.modules, "py21cmfast.lightconers.angular", raising=False)
+    monkeypatch.delattr(core, "AngularLightconer")
+
+    with pytest.raises(ImportError, match="too old to have it"):
+        _ = lcn.AngularLightconer
