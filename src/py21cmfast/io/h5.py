@@ -32,6 +32,7 @@ structure::
 """
 
 import warnings
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +40,7 @@ import attrs
 import deprecation
 import h5py
 import numpy as np
+from astropy import units as un
 from packaging.version import Version
 
 from .. import __version__
@@ -69,6 +71,16 @@ def hdf5_to_dict(grp: h5py.Group) -> dict[str, Any]:
 
 class HDF5FileStructureError(ValueError):
     """An error in the structure of an HDF5 file for 21cmFAST."""
+
+
+@lru_cache(maxsize=128)
+def _cached_unit(unit: str) -> un.UnitBase:
+    """Reuse parsed metadata units, without retaining any array data.
+
+    Astropy normalization can create collectable unit cycles. As in the output
+    constructors, reuse unit objects rather than constructing them on every read.
+    """
+    return un.Unit(unit)
 
 
 def write_output_to_hdf5(
@@ -228,6 +240,8 @@ def write_outputs_to_group(
             new = array.written_to_disk(backend)
         else:
             new = array.loaded_from_disk().purged_to_disk(backend)
+        group[k].attrs["unit"] = array.unit.to_string()
+        group[k].attrs["description"] = array.description
         setattr(output, k, new)
 
     for k in output._struct.primitive_fields:
@@ -350,6 +364,8 @@ def _read_raw_output_struct(
                     backend=H5Backend(path=fl.filename, dataset=dataset.name),
                     shape=dataset.shape,
                     dtype=dataset.dtype,
+                    unit=dataset.attrs.get("unit"),
+                    description=dataset.attrs.get("description"),
                 )
                 for name, dataset in fields.items()
                 if isinstance(dataset, h5py.Dataset)
@@ -426,7 +442,11 @@ def _output_struct_from_raw(
             )
             continue
 
-        setattr(obj, name, _array_from_source(raw.arrays.pop(name), array, name))
+        setattr(
+            obj,
+            name,
+            _array_from_source(raw.arrays.pop(name), array, name, raw.version),
+        )
 
     # Arrays known to the class, but not used with these parameters by the current
     # version (e.g. because it saves less), are dropped. Others are unknown.
@@ -443,8 +463,21 @@ def _output_struct_from_raw(
 
 
 def _array_from_source(
-    source: _compat_framework.ArraySource, array: Array, name: str
+    source: _compat_framework.ArraySource, array: Array, name: str, version: Version
 ) -> Array:
+    """Restore a field from a converted file, using its declared native unit.
+
+    Parameters
+    ----------
+    source
+        Stored values or a pointer to their dataset and metadata.
+    array
+        Current field declaration, including shape, dtype, and native unit.
+    name
+        Field name included in validation errors.
+    version
+        Version that wrote the source file, for missing-metadata compatibility.
+    """
     if source.shape != array.shape:
         filename = (
             f" in the file {source.backend.path}"
@@ -456,8 +489,55 @@ def _array_from_source(
             f"{array.shape}"
         )
 
-    # We don't check dtype because it can be usually safely cast.
+    # Stored dtypes may differ from the native field declaration.
     if isinstance(source, _compat_framework.ArrayOnDisk):
+        unit, description = _compat.restore_array_metadata(
+            source,
+            version,
+            unit=array.unit.to_string(),
+            description=array.description,
+        )
+        # Keep native units for subsequent C calls. Ordinary cache reads reuse the
+        # declared unit object, avoiding repeated CompositeUnit construction.
+        stored_unit = (
+            array.unit if unit == array.unit.to_string() else _cached_unit(unit)
+        )
+        if not stored_unit.is_equivalent(array.unit, equivalencies=None):
+            raise un.UnitConversionError(
+                f"Array {name} has cache unit {stored_unit}, "
+                f"which is incompatible with {array.unit}."
+            )
+        array = attrs.evolve(array, description=description)
+        if stored_unit != array.unit:
+            stored = source.backend.read()
+            dtype = np.result_type(stored.dtype, array.dtype, np.float64)
+            values = un.Quantity(
+                np.asarray(stored, dtype=dtype), stored_unit, copy=False
+            )
+            converted = values.to_value(array.unit, equivalencies=None)
+            if np.issubdtype(array.dtype, np.integer):
+                if not np.all(np.isfinite(converted)):
+                    raise HDF5FileStructureError(
+                        f"Array {name} has nonfinite values after unit conversion."
+                    )
+                rounded = np.rint(converted)
+                # Allow conversion roundoff, rather than truncating an integer.
+                tolerance = 4 * np.finfo(converted.dtype).eps * np.abs(converted)
+                if not np.all(np.abs(converted - rounded) <= tolerance):
+                    raise HDF5FileStructureError(
+                        f"Array {name} has non-integer values after unit conversion."
+                    )
+                limits = np.iinfo(array.dtype)
+                # The exclusive upper bound stays exact even for 64-bit integers.
+                if np.any(rounded < limits.min) or np.any(
+                    rounded >= int(limits.max) + 1
+                ):
+                    raise HDF5FileStructureError(
+                        f"Array {name} has values outside the range of "
+                        f"{np.dtype(array.dtype)} after unit conversion."
+                    )
+                converted = rounded
+            return array.with_value(converted)
         return attrs.evolve(
             array, state=ArrayState(on_disk=True), cache_backend=source.backend
         )

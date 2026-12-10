@@ -57,6 +57,21 @@ Files written before v4.0 have never been supported, since they don't record the
 version of ``21cmFAST`` that wrote them. Their arrays can still be read directly with
 ``h5py``.
 
+Array metadata
+--------------
+Cache datasets store ``unit`` and ``description`` attributes. For files written
+before v4.4, missing attributes are recovered from the field declarations after
+format conversions. Files written by v4.4 or later must contain these attributes.
+
+To write recovered metadata explicitly, migrate to a different destination with
+``21cmfast migrate SOURCE --out DESTINATION``. Migration never replaces a source
+file, so requesting the same canonical cache location does not add attributes.
+These files follow the version-support policy described above.
+
+Cached values in equivalent units are converted to the native field unit before
+use. Conversions require matching physical dimensions. A conversion reads the
+values; save the result to a different destination to cache it in the native unit.
+
 Migrating a cache
 -----------------
 The cache (see :class:`~py21cmfast.io.caching.OutputCache`) finds the boxes of a

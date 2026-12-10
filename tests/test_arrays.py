@@ -21,13 +21,15 @@ where `ic.hires_density.mean()` worked but `ic.hires_density ** 2` did not.
 import copy
 import logging
 import pickle
+from collections.abc import Callable
 
 import attrs
 import deprecation
 import numpy as np
 import pytest
+from astropy import units as un
 
-from py21cmfast import InitialConditions, config
+from py21cmfast import InitialConditions, InputParameters, TsBox, config
 from py21cmfast.wrapper.arrays import (
     Array,
     ArrayProxy,
@@ -66,7 +68,9 @@ def backend(raw_value):
 
 @pytest.fixture
 def in_memory_array(raw_value):
-    return Array(shape=raw_value.shape).with_value(raw_value)
+    return Array(
+        shape=raw_value.shape, unit=un.dimensionless_unscaled, description="Test field."
+    ).with_value(raw_value)
 
 
 @pytest.fixture
@@ -76,7 +80,193 @@ def purged_array(in_memory_array, backend):
 
 @pytest.fixture
 def uncomputed_array():
-    return Array(shape=(3, 3, 3))
+    return Array(
+        shape=(3, 3, 3), unit=un.dimensionless_unscaled, description="Test field."
+    )
+
+
+@pytest.mark.parametrize(
+    "metadata", [{}, {"unit": un.K}, {"description": "Temperature."}]
+)
+def test_new_array_requires_both_metadata_arguments(metadata: dict) -> None:
+    with pytest.raises(TypeError):
+        Array((2,), **metadata)
+
+
+@pytest.mark.parametrize(
+    ("metadata", "error"),
+    [
+        ({"unit": None, "description": "Temperature."}, TypeError),
+        ({"unit": un.K, "description": None}, TypeError),
+        ({"unit": un.K, "description": ""}, ValueError),
+        ({"unit": un.K, "description": " \t"}, ValueError),
+        ({"unit": un.K, "description": 3}, TypeError),
+    ],
+)
+def test_new_array_rejects_missing_or_blank_metadata(
+    metadata: dict, error: type[Exception]
+) -> None:
+    with pytest.raises(error):
+        Array((2,), **metadata)
+
+
+@pytest.mark.parametrize("unit", [un.K, "K"])
+def test_unit_metadata_is_normalized_without_allocating(unit):
+    array = Array((2,), unit=unit, description="Temperature.")
+    assert array.unit == un.K
+    assert array.description == "Temperature."
+    assert array._value is None
+    assert not array.state.initialized
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.int64])
+def test_get_quantity_preserves_values_and_dtype(dtype):
+    values = np.arange(3, dtype=dtype)
+    array = Array(
+        values.shape, dtype=dtype, unit=un.K, description="Test field."
+    ).with_value(values)
+    quantity = array.get_quantity()
+    assert isinstance(quantity, un.Quantity)
+    assert quantity.unit == un.K
+    assert quantity.dtype == values.dtype
+    np.testing.assert_array_equal(quantity.value, values)
+
+
+@pytest.mark.parametrize(
+    ("unit", "physical_unit", "scale"),
+    [
+        (un.Unit(1e-12 / un.s), un.s**-1, 1e-12),
+        (
+            un.Unit(1e-21 * un.erg / (un.s * un.cm**2 * un.Hz * un.sr)),
+            un.erg / (un.s * un.cm**2 * un.Hz * un.sr),
+            1e-21,
+        ),
+    ],
+)
+def test_get_quantity_applies_stored_unit_scale(unit, physical_unit, scale):
+    array = Array((2,), unit=unit, description="Test field.").with_value(
+        np.array([1.0, 2.0])
+    )
+    np.testing.assert_allclose(
+        array.get_quantity().to_value(physical_unit), [scale, 2 * scale], atol=0
+    )
+    np.testing.assert_array_equal(np.asarray(array), [1.0, 2.0])
+
+
+def test_get_quantity_shares_read_only_memory_unless_copy_requested() -> None:
+    array = Array(
+        (2,), dtype=np.float32, unit=un.K, description="Test field."
+    ).with_value(np.ones(2))
+    view = array.get_quantity()
+    independent = array.get_quantity(copy=True)
+    assert independent.dtype == array.dtype
+    assert np.shares_memory(view, array._value)
+    assert not np.shares_memory(independent, array._value)
+    assert not view.flags.writeable
+    assert independent.flags.writeable
+    assert array._value.flags.writeable
+
+    with pytest.raises(ValueError, match="read-only"):
+        view[0] = 2 * un.K
+    independent[1] = 3 * un.K
+    np.testing.assert_array_equal(np.asarray(array), [1, 1])
+
+    # A read-only view still follows changes made through the existing raw API.
+    np.asarray(array)[0] = 4
+    np.testing.assert_array_equal(view.to_value(un.K), [4, 1])
+    np.testing.assert_array_equal(independent.to_value(un.K), [1, 3])
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.int64])
+@pytest.mark.parametrize(
+    ("unit", "converted_unit"),
+    [
+        (un.K, un.mK),
+        (un.Unit(1e-12 / un.s), un.s**-1),
+        (un.dimensionless_unscaled, un.percent),
+    ],
+)
+def test_shared_quantity_unit_conversion_preserves_stored_values(
+    dtype: type[np.generic], unit: un.UnitBase, converted_unit: un.UnitBase
+) -> None:
+    values = np.array([1, 2], dtype=dtype)
+    expected = values.copy()
+    array = Array(
+        values.shape, dtype=dtype, unit=unit, description="Test field."
+    ).with_value(values)
+    quantity = array.get_quantity()
+
+    try:
+        quantity <<= converted_unit
+    except ValueError as error:
+        if "read-only" not in str(error):
+            raise
+    else:
+        # Astropy can fall back to a copy if an in-place cast is impossible.
+        assert quantity.unit == converted_unit
+        assert not np.shares_memory(quantity, np.asarray(array))
+        np.testing.assert_allclose(quantity.to_value(unit), expected)
+
+    assert array.unit == unit
+    assert array._value.flags.writeable
+    np.testing.assert_array_equal(np.asarray(array), expected)
+
+
+def test_quantity_conversion_can_be_edited_without_changing_stored_values() -> None:
+    array = Array(
+        (1,), dtype=np.float32, unit=un.K, description="Test field."
+    ).with_value(np.array([100.0], dtype=np.float32))
+    converted = array.get_quantity().to(un.mK)
+    assert converted.flags.writeable
+    assert not np.shares_memory(converted, np.asarray(array))
+    np.testing.assert_allclose(converted.value, [100000.0])
+
+    converted[0] = 200000 * un.mK
+    np.testing.assert_array_equal(np.asarray(array), [100.0])
+    assert array.unit == un.K
+
+
+def test_get_quantity_on_uncomputed_array_does_not_allocate():
+    array = Array((2,), unit=un.K, description="Test field.")
+    with pytest.raises(ValueError, match="not on disk and not initialized"):
+        array.get_quantity()
+    assert array._value is None
+    assert not array.state.initialized
+
+
+@pytest.mark.parametrize("cache_on_access", [False, True])
+def test_get_quantity_loads_purged_data_with_existing_cache_policy(
+    purged_array, backend, raw_value, cache_on_access
+):
+    array = attrs.evolve(purged_array, unit=un.K, description="Temperature.")
+    assert array.unit == un.K
+    assert array.description == "Temperature."
+    assert backend.read_count == 0
+
+    with config.use(CACHE_ARRAYS_ON_ACCESS=cache_on_access):
+        for _ in range(2):
+            np.testing.assert_array_equal(array.get_quantity().value, raw_value)
+
+    assert backend.read_count == (1 if cache_on_access else 2)
+    assert array.state.computed_in_mem == cache_on_access
+    assert (array._value is not None) == cache_on_access
+
+
+def test_unit_metadata_survives_array_transitions_and_pickle(raw_value, backend):
+    array = Array(raw_value.shape, unit="K", description="Temperature.")
+    initialized = array.initialize()
+    computed = initialized.with_value(raw_value)
+    purged = computed.purged_to_disk(backend)
+    loaded = purged.loaded_from_disk()
+    for changed in (initialized, computed, purged, loaded, loaded.trimmed((2, 2, 2))):
+        assert changed.unit == un.K
+        assert changed.description == "Temperature."
+
+    restored = pickle.loads(pickle.dumps(purged))
+    assert restored.unit == un.K
+    assert restored.description == "Temperature."
+    assert restored._value is None
+    np.testing.assert_array_equal(restored.get_quantity().value, raw_value)
 
 
 # ---------------------------------------------------------------------------
@@ -379,3 +569,104 @@ def test_legacy_view_does_not_propagate_into_derived_arrays(in_memory_array, raw
     # Slices keep the type (numpy insists) but must not answer the legacy API.
     with pytest.raises(AttributeError):
         _ = view[0].state
+
+
+@pytest.fixture
+def temperature_box(default_input_struct: InputParameters) -> TsBox:
+    """Create a real output struct with synthetic, computed temperature data."""
+    box = TsBox.new(inputs=default_input_struct, redshift=10)
+    array = box.arrays["spin_temperature"]
+    box.spin_temperature = np.ones(array.shape, dtype=array.dtype)
+    return box
+
+
+def test_direct_quantity_access_preserves_raw_field_and_copy_contract(
+    temperature_box: TsBox,
+) -> None:
+    unit = temperature_box.arrays["spin_temperature"].unit
+    field = temperature_box.spin_temperature
+    quantity = field.get_quantity()
+    independent = field.get_quantity(copy=True)
+    assert isinstance(field, np.ndarray)
+    assert not isinstance(field, un.Quantity)
+    assert not hasattr(field, "unit")
+    assert not hasattr(field, "description")
+    assert quantity.unit == independent.unit == unit
+    assert quantity.dtype == independent.dtype == field.dtype
+    assert np.shares_memory(quantity, field)
+    assert not np.shares_memory(independent, field)
+    assert not quantity.flags.writeable
+    assert independent.flags.writeable
+    assert field.flags.writeable
+    with pytest.raises(ValueError, match="read-only"):
+        quantity[...] = 2 * unit
+    field.flat[0] = 3
+    assert quantity.flat[0] == 3 * unit
+    assert independent.flat[0] == 1 * unit
+    field += 1
+    assert field.get_quantity().flat[0] == 4 * unit
+    assert quantity.flat[0] == 4 * unit
+    _, whole = np.modf(field, out=(None, field))
+    assert whole is field
+
+
+@pytest.mark.parametrize(
+    "operation", [lambda a: a + 1, lambda a: a[:1]], ids=["arithmetic", "slice"]
+)
+def test_direct_quantity_access_does_not_follow_derived_raw_arrays(
+    temperature_box: TsBox, operation: Callable[[np.ndarray], np.ndarray]
+) -> None:
+    field = temperature_box.spin_temperature
+    derived = operation(field)
+    np.testing.assert_array_equal(derived, operation(np.asarray(field)))
+    assert not hasattr(derived, "unit")
+    assert not hasattr(derived, "get_quantity")
+
+
+def test_direct_quantity_access_uses_observed_values_after_field_replacement(
+    temperature_box: TsBox,
+) -> None:
+    old_field = temperature_box.spin_temperature
+    old_shape = old_field.shape
+    old_unit = temperature_box.arrays["spin_temperature"].unit
+    new_unit = un.Unit(1e-3 * old_unit)
+    temperature_box.spin_temperature = Array(
+        old_shape, dtype=old_field.dtype, unit=new_unit, description="Temperature."
+    ).with_value(np.full(old_shape, 2000, dtype=old_field.dtype))
+    assert old_field.get_quantity().flat[0] == 1 * old_unit
+    assert temperature_box.spin_temperature.get_quantity().flat[0] == 2000 * new_unit
+
+
+@pytest.mark.parametrize("cache_on_access", [False, True])
+def test_direct_quantity_access_uses_resolved_data_without_rereading(
+    temperature_box: TsBox, cache_on_access: bool
+) -> None:
+    array = temperature_box.arrays["spin_temperature"]
+    backend = _FakeBackend(np.asarray(array))
+    temperature_box.spin_temperature = array.purged_to_disk(backend)
+    with config.use(CACHE_ARRAYS_ON_ACCESS=cache_on_access):
+        field = temperature_box.spin_temperature
+        assert backend.read_count == 1
+        assert (
+            temperature_box.arrays["spin_temperature"].state.computed_in_mem
+            == cache_on_access
+        )
+        for _ in range(2):
+            np.testing.assert_array_equal(field.get_quantity().value, 1)
+        assert backend.read_count == 1
+
+
+def test_quantity_converted_to_stored_unit_can_be_assigned(
+    temperature_box: TsBox,
+) -> None:
+    box = temperature_box
+    array = box.arrays["spin_temperature"]
+    unit = array.unit
+
+    converted = array.get_quantity().to(un.Unit(1e-3 * unit))
+    converted += 1 * unit
+    box.spin_temperature = converted.to_value(unit)
+
+    assert box.arrays["spin_temperature"].unit == unit
+    assert box.spin_temperature.dtype == array.dtype
+    np.testing.assert_array_equal(box.spin_temperature, 2.0)
