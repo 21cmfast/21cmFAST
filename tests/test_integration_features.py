@@ -52,7 +52,8 @@ options_marked = [
 ]
 options_pt = list(prd.OPTIONS_PT.keys())
 
-# Power differences remain diagnostic; global means and RMS enforce unit scales.
+# Power differences remain diagnostic. Global means and standard deviations
+# enforce unit scales.
 _POWER_REPORT_RTOL = 1e-4
 
 

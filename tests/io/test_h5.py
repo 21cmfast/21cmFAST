@@ -295,6 +295,69 @@ def test_cache_metadata_converts_values_to_native_units(
     )
 
 
+@pytest.mark.parametrize(
+    ("stored_unit", "stored_value", "native_value"),
+    [
+        pytest.param("", 90, 90, id="native"),
+        pytest.param("0.5", 126, 63, id="exact-scaled"),
+        pytest.param("0.7", 90, 63, id="roundoff"),
+        pytest.param("1e-16", 0, 0, id="zero"),
+        pytest.param("0.5", -(2**32), -(2**31), id="dtype-min"),
+        pytest.param("0.5", 2**32 - 2, 2**31 - 1, id="dtype-max"),
+        pytest.param("0.7", 91, None, id="fractional"),
+        pytest.param("0.7", 90 + 1e-8, None, id="near-integer-fractional"),
+        pytest.param("2", -(2**30) - 0.5, None, id="below-dtype-min"),
+        pytest.param("2", 2**30, None, id="above-dtype-max"),
+        pytest.param("0.7", np.nan, None, id="nan"),
+        pytest.param("0.7", np.inf, None, id="positive-infinity"),
+        pytest.param("1e-16", 1, None, id="tiny-fractional"),
+    ],
+)
+def test_integer_cache_unit_conversion(
+    default_input_struct_lc: InputParameters,
+    tmp_path: Path,
+    stored_unit: str,
+    stored_value: float,
+    native_value: int | None,
+) -> None:
+    """Restore integer indices without truncating fractions or conversion roundoff."""
+    inputs = default_input_struct_lc.evolve_input_structs(
+        HII_DIM=2, DIM=4, USE_TS_FLUCT=True
+    )
+    box = ox.RadiationFieldsSetup.new(inputs=inputs, redshift=10.0)
+    for field, array in box.arrays.items():
+        setattr(box, field, array.with_value(np.zeros(array.shape, dtype=array.dtype)))
+    for field in box._struct.primitive_fields:
+        if getattr(box, field) is None:
+            setattr(box, field, 0.0)
+    path = tmp_path / "integer-metadata.h5"
+    h5.write_output_to_hdf5(box, path)
+
+    name = "m_xHII_low_box"
+    array = box.arrays[name]
+    with h5py.File(path, "r+") as file:
+        fields = file[box._name]["OutputFields"]
+        metadata = dict(fields[name].attrs)
+        del fields[name]
+        dataset = fields.create_dataset(
+            name, data=np.full(array.shape, stored_value, dtype=np.float64)
+        )
+        dataset.attrs.update(metadata)
+        dataset.attrs["unit"] = stored_unit
+
+    if native_value is None:
+        with pytest.raises(h5.HDF5FileStructureError, match=name):
+            h5.read_output_struct(path)
+    else:
+        restored = h5.read_output_struct(path)
+        assert restored.arrays[name].unit == array.unit
+        assert restored.m_xHII_low_box.dtype == array.dtype
+        np.testing.assert_array_equal(
+            restored.m_xHII_low_box,
+            np.full(array.shape, native_value, dtype=array.dtype),
+        )
+
+
 @pytest.mark.parametrize("spectral_equivalency", [False, True])
 def test_cache_rejects_incompatible_unit_metadata(
     metadata_cache: tuple[ox.IonizedBox, Path], spectral_equivalency: bool
@@ -312,28 +375,6 @@ def test_cache_rejects_incompatible_unit_metadata(
         pytest.raises(un.UnitConversionError),
     ):
         h5.read_output_struct(path)
-
-
-@pytest.mark.parametrize("existing_file", [False, True])
-def test_cache_writer_rejects_unknown_legacy_metadata(
-    metadata_cache: tuple[ox.IonizedBox, Path], tmp_path: Path, existing_file: bool
-) -> None:
-    from py21cmfast.wrapper.arrays import Array
-
-    box, _ = metadata_cache
-    state = dict(box.arrays["neutral_fraction"].__dict__)
-    state.pop("unit")
-    legacy = object.__new__(Array)
-    legacy.__setstate__(state)
-    box.neutral_fraction = legacy
-    target = metadata_cache[1] if existing_file else tmp_path / "unknown-metadata.h5"
-    before = target.read_bytes() if existing_file else None
-    with pytest.raises(ValueError, match="without unit and description"):
-        h5.write_output_to_hdf5(box, target)
-    if existing_file:
-        assert target.read_bytes() == before
-    else:
-        assert not target.exists()
 
 
 @pytest.mark.parametrize("source_version", ["4.4.0", "5.0.0"])

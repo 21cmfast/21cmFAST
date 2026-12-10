@@ -83,20 +83,6 @@ def _cached_unit(unit: str) -> un.UnitBase:
     return un.Unit(unit)
 
 
-def _validate_array_metadata(output: ostruct.OutputStruct) -> None:
-    """Reject incomplete metadata before modifying an output file or group."""
-    if missing := [
-        name
-        for name, array in output.arrays.items()
-        if array.unit is None
-        or not isinstance(array.description, str)
-        or not array.description.strip()
-    ]:
-        raise ValueError(
-            f"Cannot write Arrays {missing} without unit and description metadata."
-        )
-
-
 def write_output_to_hdf5(
     output: ostruct.OutputStruct,
     path: Path,
@@ -122,7 +108,6 @@ def write_output_to_hdf5(
         loaded and written one at a time, and purged from memory once written, so
         that writing never needs more memory than the largest array.
     """
-    _validate_array_metadata(output)
     if not all(v.state.is_computed for v in output.arrays.values()):
         raise ValueError(
             "Not all boxes have been computed (or maybe some have been purged). Cannot write."
@@ -236,7 +221,6 @@ def write_outputs_to_group(
         Whether to keep all arrays in memory after writing. If False, arrays are
         loaded and written one at a time, and purged from memory once written.
     """
-    _validate_array_metadata(output)
     need_to_close = False
     if isinstance(group, str | Path):
         file = h5py.File(group, "r")
@@ -505,7 +489,7 @@ def _array_from_source(
             f"{array.shape}"
         )
 
-    # We don't check dtype because it can be usually safely cast.
+    # Stored dtypes may differ from the native field declaration.
     if isinstance(source, _compat_framework.ArrayOnDisk):
         unit, description = _compat.restore_array_metadata(
             source,
@@ -530,7 +514,30 @@ def _array_from_source(
             values = un.Quantity(
                 np.asarray(stored, dtype=dtype), stored_unit, copy=False
             )
-            return array.with_value(values.to_value(array.unit, equivalencies=None))
+            converted = values.to_value(array.unit, equivalencies=None)
+            if np.issubdtype(array.dtype, np.integer):
+                if not np.all(np.isfinite(converted)):
+                    raise HDF5FileStructureError(
+                        f"Array {name} has nonfinite values after unit conversion."
+                    )
+                rounded = np.rint(converted)
+                # Allow conversion roundoff, rather than truncating an integer.
+                tolerance = 4 * np.finfo(converted.dtype).eps * np.abs(converted)
+                if not np.all(np.abs(converted - rounded) <= tolerance):
+                    raise HDF5FileStructureError(
+                        f"Array {name} has non-integer values after unit conversion."
+                    )
+                limits = np.iinfo(array.dtype)
+                # The exclusive upper bound stays exact even for 64-bit integers.
+                if np.any(rounded < limits.min) or np.any(
+                    rounded >= int(limits.max) + 1
+                ):
+                    raise HDF5FileStructureError(
+                        f"Array {name} has values outside the range of "
+                        f"{np.dtype(array.dtype)} after unit conversion."
+                    )
+                converted = rounded
+            return array.with_value(converted)
         return attrs.evolve(
             array, state=ArrayState(on_disk=True), cache_backend=source.backend
         )

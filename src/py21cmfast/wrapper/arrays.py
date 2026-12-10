@@ -142,11 +142,9 @@ class Array:
     unit
         Required unit of the stored values. Scaled units preserve
         the normalization of the stored data; dimensionless fields use
-        ``astropy.units.dimensionless_unscaled``. Old pickles may retain None
-        when their unit is unknown; raw access remains available in that case.
+        ``astropy.units.dimensionless_unscaled``.
     description
-        Required, nonempty description of the physical quantity. Legacy pickles
-        can retain unknown metadata for raw access; they are not new declarations.
+        Required, nonempty description of the physical quantity.
 
     Examples
     --------
@@ -173,44 +171,22 @@ class Array:
     cache_backend = attrs.field(
         default=None, validator=optional(instance_of(CacheBackend)), kw_only=True
     )
-    unit: un.UnitBase | None = attrs.field(
+    unit: un.UnitBase = attrs.field(
         converter=attrs.converters.optional(un.Unit), kw_only=True
     )
-    description: str | None = attrs.field(kw_only=True)
-    # Only deserialization sets this compatibility marker. attrs.evolve must
-    # carry it through raw-data/state transitions on old standalone arrays.
-    _legacy_metadata: bool = attrs.field(
-        default=False,
-        kw_only=True,
-        alias="_legacy_metadata",
-        validator=instance_of(bool),
-        repr=False,
-        eq=False,
-    )
+    description: str = attrs.field(kw_only=True)
 
     @unit.validator
     def _unit_validator(self, att: attrs.Attribute, value: un.UnitBase | None) -> None:
-        if value is None and not self._legacy_metadata:
+        if value is None:
             raise TypeError("unit must be specified for a new Array.")
 
     @description.validator
     def _description_validator(self, att: attrs.Attribute, value: str | None) -> None:
-        if value is None and self._legacy_metadata:
-            return
         if not isinstance(value, str):
             raise TypeError("description must be a string for a new Array.")
-        if not value.strip() and not self._legacy_metadata:
+        if not value.strip():
             raise ValueError("description must be nonempty for a new Array.")
-
-    def __attrs_post_init__(self) -> None:
-        """Return a fully repaired legacy array to normal metadata validation."""
-        if (
-            self._legacy_metadata
-            and self.unit is not None
-            and self.description
-            and self.description.strip()
-        ):
-            object.__setattr__(self, "_legacy_metadata", False)
 
     @_value.validator
     def _value_validator(self, att, val):
@@ -224,17 +200,6 @@ class Array:
             raise ValueError(
                 f"Data type mismatch: expected {self.dtype}, got {val.dtype}"
             )
-
-    def __setstate__(self, state: dict[str, Any]) -> None:
-        """Restore metadata defaults for arrays pickled before metadata was added."""
-        restored = {"unit": None, "description": None, **state}
-        description = restored["description"]
-        restored["_legacy_metadata"] = (
-            restored["unit"] is None
-            or not isinstance(description, str)
-            or not description.strip()
-        )
-        self.__dict__.update(restored)
 
     def initialize(self):
         """Initialize the array to its initial/default allocated state."""
@@ -359,7 +324,7 @@ class Array:
         Raises
         ------
         ValueError
-            If unit metadata is unspecified or the data is unavailable.
+            If the data is unavailable.
 
         Notes
         -----
@@ -371,8 +336,6 @@ class Array:
         ``quantity.to_value(array.unit)``. Changes are not written back to disk
         automatically.
         """
-        if self.unit is None:
-            raise ValueError("Unit metadata is not defined for this array.")
         return _quantity_from_values(self._resolve_value(), self.unit, copy=copy)
 
     @property
@@ -486,11 +449,6 @@ class _OutputArrayView(np.ndarray):
         astropy.units.Quantity
             The observed values in the field's stored unit.
 
-        Raises
-        ------
-        ValueError
-            If the unit of a legacy field is unknown.
-
         Notes
         -----
         Reading the output field has already resolved its data. This method
@@ -498,10 +456,7 @@ class _OutputArrayView(np.ndarray):
         derived raw arrays do not retain this accessor; convert to Quantity
         before performing operations that should propagate units.
         """
-        unit = self._array.unit
-        if unit is None:
-            raise ValueError("Unit metadata is not defined for this array.")
-        return _quantity_from_values(np.asarray(self), unit, copy=copy)
+        return _quantity_from_values(np.asarray(self), self._array.unit, copy=copy)
 
     def __array_ufunc__(
         self, ufunc: Any, method: str, *inputs: Any, **kwargs: Any

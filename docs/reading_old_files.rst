@@ -72,11 +72,6 @@ Cached values in equivalent units are converted to the native field unit before
 use. Conversions require matching physical dimensions. A conversion reads the
 values; save the result to a different destination to cache it in the native unit.
 
-``Array`` objects pickled before metadata existed, either alone or inside an
-output structure, can contain unknown units. Their raw values are accessible,
-but quantity conversion and HDF5 writing require explicit metadata and raise an
-error when it is missing.
-
 Migrating a cache
 -----------------
 The cache (see :class:`~py21cmfast.io.caching.OutputCache`) finds the boxes of a

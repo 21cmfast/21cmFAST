@@ -85,16 +85,6 @@ def uncomputed_array():
     )
 
 
-def _restore_legacy_metadata(array: Array) -> Array:
-    """Restore the state of an Array saved before unit metadata existed."""
-    state = dict(array.__dict__)
-    for name in ("unit", "description", "_legacy_metadata"):
-        state.pop(name, None)
-    restored = object.__new__(Array)
-    restored.__setstate__(state)
-    return restored
-
-
 @pytest.mark.parametrize(
     "metadata", [{}, {"unit": un.K}, {"description": "Temperature."}]
 )
@@ -118,67 +108,6 @@ def test_new_array_rejects_missing_or_blank_metadata(
 ) -> None:
     with pytest.raises(error):
         Array((2,), **metadata)
-
-
-def test_legacy_metadata_survives_functional_transitions(
-    raw_value: np.ndarray, backend: CacheBackend
-) -> None:
-    legacy = _restore_legacy_metadata(
-        Array(raw_value.shape, unit=un.K, description="Temperature.")
-    )
-    initialized = legacy.initialize()
-    computed = initialized.with_value(raw_value)
-    purged = computed.purged_to_disk(backend)
-    loaded = purged.loaded_from_disk()
-    for array in (
-        initialized,
-        computed,
-        purged,
-        loaded,
-        loaded.trimmed((2, 2, 2)),
-        loaded.without_value(),
-    ):
-        assert array.unit is None
-        assert array.description is None
-        with pytest.raises(ValueError, match="Unit metadata is not defined"):
-            array.get_quantity()
-    np.testing.assert_array_equal(np.asarray(loaded), raw_value)
-    assert not copy.deepcopy(purged).state.computed_in_mem
-    restored = pickle.loads(pickle.dumps(purged))
-    assert restored.unit is None
-    assert restored.description is None
-    np.testing.assert_array_equal(np.asarray(restored), raw_value)
-
-
-@pytest.mark.parametrize(
-    "missing", [("unit",), ("description",), ("unit", "description")]
-)
-def test_partial_legacy_metadata_keeps_raw_access(missing: tuple[str, ...]) -> None:
-    values = np.array([1.0, 2.0])
-    array = Array((2,), unit=un.K, description="Temperature.").with_value(values)
-    for name in (*missing, "_legacy_metadata"):
-        object.__delattr__(array, name)
-    restored = pickle.loads(pickle.dumps(array))
-    updated = restored.with_value(values + 1)
-    np.testing.assert_array_equal(np.asarray(updated), values + 1)
-    if "unit" in missing:
-        with pytest.raises(ValueError, match="Unit metadata is not defined"):
-            updated.get_quantity()
-    else:
-        assert updated.get_quantity().unit == un.K
-        np.testing.assert_array_equal(updated.get_quantity().value, values + 1)
-
-
-def test_repaired_legacy_metadata_uses_new_array_validation() -> None:
-    legacy = _restore_legacy_metadata(
-        Array((2,), unit=un.K, description="Temperature.")
-    )
-    repaired = attrs.evolve(legacy, unit="K", description="Temperature.")
-    assert repaired.unit == un.K
-    with pytest.raises(TypeError, match="unit"):
-        attrs.evolve(repaired, unit=None)
-    with pytest.raises(ValueError, match="description"):
-        attrs.evolve(repaired, description="")
 
 
 @pytest.mark.parametrize("unit", [un.K, "K"])
@@ -222,23 +151,6 @@ def test_get_quantity_applies_stored_unit_scale(unit, physical_unit, scale):
         array.get_quantity().to_value(physical_unit), [scale, 2 * scale], atol=0
     )
     np.testing.assert_array_equal(np.asarray(array), [1.0, 2.0])
-
-
-def test_get_quantity_distinguishes_dimensionless_from_legacy_unknown_units():
-    values = np.array([0.25, 0.75])
-    array = _restore_legacy_metadata(
-        Array(values.shape, unit=un.K, description="Temperature.")
-    ).with_value(values)
-    assert array.unit is None
-    assert array.description is None
-    with pytest.raises(ValueError, match="Unit metadata is not defined"):
-        array.get_quantity()
-
-    dimensionless = attrs.evolve(
-        array, unit=un.dimensionless_unscaled, description="Fraction."
-    )
-    assert dimensionless.get_quantity().unit == un.dimensionless_unscaled
-    np.testing.assert_array_equal(dimensionless.get_quantity().value, values)
 
 
 def test_get_quantity_shares_read_only_memory_unless_copy_requested() -> None:
@@ -340,14 +252,6 @@ def test_get_quantity_loads_purged_data_with_existing_cache_policy(
     assert (array._value is not None) == cache_on_access
 
 
-def test_missing_unit_metadata_does_not_load_purged_data(purged_array, backend):
-    legacy = _restore_legacy_metadata(purged_array)
-    with pytest.raises(ValueError, match="Unit metadata is not defined"):
-        legacy.get_quantity()
-    assert backend.read_count == 0
-    assert purged_array._value is None
-
-
 def test_unit_metadata_survives_array_transitions_and_pickle(raw_value, backend):
     array = Array(raw_value.shape, unit="K", description="Temperature.")
     initialized = array.initialize()
@@ -363,33 +267,6 @@ def test_unit_metadata_survives_array_transitions_and_pickle(raw_value, backend)
     assert restored.description == "Temperature."
     assert restored._value is None
     np.testing.assert_array_equal(restored.get_quantity().value, raw_value)
-
-
-@pytest.mark.parametrize("state", ["uncomputed", "computed", "purged"])
-def test_pickle_without_unit_metadata_retains_existing_array_operations(
-    state, raw_value, backend
-):
-    array = Array(
-        raw_value.shape, unit=un.dimensionless_unscaled, description="Test field."
-    )
-    if state != "uncomputed":
-        array = array.with_value(raw_value)
-    if state == "purged":
-        array = array.purged_to_disk(backend)
-
-    # Match the dictionary stored by Array before metadata was added.
-    object.__delattr__(array, "unit")
-    object.__delattr__(array, "description")
-    object.__delattr__(array, "_legacy_metadata")
-    restored = pickle.loads(pickle.dumps(array))
-
-    assert restored.unit is None
-    assert restored.description is None
-    if state == "purged":
-        assert restored._value is None
-        assert restored.cache_backend.read_count == 0
-    updated = restored.with_value(raw_value)
-    np.testing.assert_array_equal(np.asarray(updated), raw_value)
 
 
 # ---------------------------------------------------------------------------
@@ -777,25 +654,6 @@ def test_direct_quantity_access_uses_resolved_data_without_rereading(
         for _ in range(2):
             np.testing.assert_array_equal(field.get_quantity().value, 1)
         assert backend.read_count == 1
-
-
-def test_direct_quantity_access_rejects_unknown_legacy_units(
-    temperature_box: TsBox,
-) -> None:
-    array = temperature_box.arrays["spin_temperature"]
-    legacy = object.__new__(Array)
-    legacy.__setstate__(
-        {
-            key: value
-            for key, value in array.__dict__.items()
-            if key not in {"unit", "description"}
-        }
-    )
-    temperature_box.spin_temperature = legacy
-    field = temperature_box.spin_temperature
-    np.testing.assert_array_equal(field, 1)
-    with pytest.raises(ValueError, match="Unit metadata is not defined"):
-        field.get_quantity()
 
 
 def test_quantity_converted_to_stored_unit_can_be_assigned(

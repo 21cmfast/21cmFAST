@@ -80,7 +80,7 @@ def test_run_global_evolution_without_source_model(
 def test_run_global_evolution_without_Ts(default_input_struct):
     """Test global evolution with spin-temperature fluctuations disabled."""
     inputs = default_input_struct.with_logspaced_redshifts().evolve_input_structs(
-        USE_TS_FLUCT=False, NON_CUBIC_FACTOR=1
+        USE_TS_FLUCT=False,
     )
     with pytest.warns(
         UserWarning, match=r"^Your inputs\.astro_options\.USE_TS_FLUCT = False"
@@ -93,7 +93,7 @@ def test_run_global_evolution_without_Ts(default_input_struct):
 def test_run_global_evolution_with_more_than_one_cell(
     default_input_struct_ts: p21c.InputParameters,
 ):
-    """Normalize spatial input dimensions to one cell before global evolution."""
+    """Test that the spatial input dimensions are set to one cell before global evolution."""
     inputs = default_input_struct_ts.with_logspaced_redshifts(
         zmin=30
     ).evolve_input_structs(HII_DIM=2, DIM=4, NON_CUBIC_FACTOR=2)

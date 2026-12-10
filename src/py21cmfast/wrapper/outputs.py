@@ -2578,7 +2578,8 @@ class IonizedBox(OutputStructZ):
                     unit=un.Mpc,
                     description=(
                         "Comoving filter radius used as the mean free path in the "
-                        "photoionization-rate estimate; zero when unrecorded."
+                        "photoionization-rate estimate; zero when unrecorded "
+                        "(known limitation tracked in issue #516)."
                     ),
                 )
 

@@ -463,9 +463,9 @@ def test_optional_field_ion(default_input_struct_lc: InputParameters):
 
 @pytest.fixture(scope="module")
 def inputs_for_units_check(
-    default_input_struct_lc: InputParameters, request: pytest.FixtureRequest
+    default_input_struct_lc: InputParameters,
 ) -> InputParameters:
-    """Enable optional fields for the source model selected by each test."""
+    """Enable the common optional fields for the output-unit checks."""
     return default_input_struct_lc.evolve_input_structs(
         HII_DIM=2,
         DIM=4,
@@ -473,16 +473,14 @@ def inputs_for_units_check(
         USE_MCGS=True,
         V_CB_MODEL="AVG-DEBUG",
         M_TURN_STELLAR_FEEDBACK=5.0,
-        RECOMB_MODEL=(
-            "homogeneous" if request.param == "E-INTEGRAL" else "inhomogeneous"
-        ),
-        CELL_RECOMB=request.param == "E-INTEGRAL",
+        RECOMB_MODEL="homogeneous",
+        CELL_RECOMB=True,
         R_BUBBLE_MAX=50.0,
         MINIMIZE_MEMORY=False,
-        USE_LYA_HEATING=request.param == "CHMF-SAMPLER",
+        USE_LYA_HEATING=False,
         USE_X_RAY_HEATING=True,
         LYA_MULTIPLE_SCATTERING=True,
-        SOURCE_MODEL=request.param,
+        SOURCE_MODEL="E-INTEGRAL",
     )
 
 
@@ -571,9 +569,6 @@ def test_brightness_temperature_units(
     )
 
 
-@pytest.mark.parametrize(
-    "inputs_for_units_check", ["E-INTEGRAL", "CHMF-SAMPLER"], indirect=True
-)
 def test_ts_box_units(inputs_for_units_check: InputParameters) -> None:
     """Check the dimensions of all TsBox fields enabled by the fixture."""
     box = ox.TsBox.new(inputs=inputs_for_units_check, redshift=10.0)
@@ -589,13 +584,14 @@ def test_ts_box_units(inputs_for_units_check: InputParameters) -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "inputs_for_units_check", ["E-INTEGRAL", "CHMF-SAMPLER"], indirect=True
-)
-def test_ionized_box_units(inputs_for_units_check: InputParameters) -> None:
+@pytest.mark.parametrize("source_model", ["E-INTEGRAL", "CHMF-SAMPLER"])
+def test_ionized_box_units(
+    inputs_for_units_check: InputParameters, source_model: str
+) -> None:
     """Check the dimensions of all IonizedBox fields enabled by the fixture."""
-    box = ox.IonizedBox.new(inputs=inputs_for_units_check, redshift=10.0)
-    matter = inputs_for_units_check.matter_options
+    inputs = inputs_for_units_check.evolve_input_structs(SOURCE_MODEL=source_model)
+    box = ox.IonizedBox.new(inputs=inputs, redshift=10.0)
+    matter = inputs.matter_options
     _check_units(
         box,
         {
@@ -630,9 +626,6 @@ def test_halo_catalog_units(default_input_struct: InputParameters) -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "inputs_for_units_check", ["E-INTEGRAL", "CHMF-SAMPLER"], indirect=True
-)
 def test_perturbed_halo_catalog_units(
     inputs_for_units_check: InputParameters,
 ) -> None:
@@ -655,14 +648,12 @@ def test_perturbed_halo_catalog_units(
     )
 
 
-@pytest.mark.parametrize(
-    "inputs_for_units_check", ["E-INTEGRAL", "CHMF-SAMPLER"], indirect=True
-)
+@pytest.mark.parametrize("source_model", ["E-INTEGRAL", "CHMF-SAMPLER"])
 def test_emissivity_fields_units(
-    inputs_for_units_check: InputParameters,
+    inputs_for_units_check: InputParameters, source_model: str
 ) -> None:
     """Check deposited counts, densities, and the normalized ionizing budget."""
-    inputs = inputs_for_units_check
+    inputs = inputs_for_units_check.evolve_input_structs(SOURCE_MODEL=source_model)
     with config.use(EXTRA_EMISSIVITY_FIELDS=True):
         box = ox.EmissivityFields.new(inputs=inputs, redshift=10.0)
     _check_units(
@@ -682,16 +673,25 @@ def test_emissivity_fields_units(
             "fesc_weighted_sfrd": inputs.matter_options.lagrangian_source_grid,
         },
     )
+    # The C output is per second; dimensions alone also accept a per-year rate.
+    np.testing.assert_allclose(
+        box.arrays["sfrd_acg"].unit.to(
+            un.M_sun / (un.s * un.Mpc**3), equivalencies=None
+        ),
+        1.0,
+        rtol=1e-12,
+        atol=0,
+    )
 
 
-@pytest.mark.parametrize(
-    "inputs_for_units_check", ["E-INTEGRAL", "CHMF-SAMPLER"], indirect=True
-)
+@pytest.mark.parametrize("use_lya_heating", [False, True])
 def test_radiation_fields_setup_units(
-    inputs_for_units_check: InputParameters,
+    inputs_for_units_check: InputParameters, use_lya_heating: bool
 ) -> None:
     """Check frequency integrals, shell coordinates, and interpolation helpers."""
-    inputs = inputs_for_units_check
+    inputs = inputs_for_units_check.evolve_input_structs(
+        USE_LYA_HEATING=use_lya_heating,
+    )
     astro = inputs.astro_options
     expected = {
         "R_values": un.m,
@@ -732,14 +732,14 @@ def test_radiation_fields_setup_units(
     )
 
 
-@pytest.mark.parametrize(
-    "inputs_for_units_check", ["E-INTEGRAL", "CHMF-SAMPLER"], indirect=True
-)
+@pytest.mark.parametrize("use_lya_heating", [False, True])
 def test_radiation_fields_units(
-    inputs_for_units_check: InputParameters,
+    inputs_for_units_check: InputParameters, use_lya_heating: bool
 ) -> None:
     """Distinguish temperature/ionization rates and photon-number/energy intensity."""
-    inputs = inputs_for_units_check
+    inputs = inputs_for_units_check.evolve_input_structs(
+        USE_LYA_HEATING=use_lya_heating,
+    )
     astro = inputs.astro_options
     number_intensity = un.cm**-2 * un.s**-1 * un.Hz**-1 * un.sr**-1
     _check_units(

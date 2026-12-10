@@ -113,7 +113,6 @@ def restore_array_metadata(
     Missing attributes are recovered only when the array-metadata format change
     applies to this file. Other legacy format changes do not permit missing
     metadata. Version support is checked by the reader before this function runs.
-    Unversioned pickles cannot recover unknown units through this format history.
     """
     version = parse_version(version)
     predates_metadata = any(

@@ -164,8 +164,8 @@ COEVAL_FIELDS.insert(COEVAL_FIELDS.index("spin_temperature"), "lowres_vx_2LPT")
 COEVAL_FIELDS.insert(COEVAL_FIELDS.index("spin_temperature"), "lowres_vx")
 COEVAL_FIELDS.insert(COEVAL_FIELDS.index("spin_temperature"), "lowres_density")
 
-# These fields have vanishing means, so compare their RMS in coeval references.
-RMS_FIELDS = {"density", "velocity_z", "lowres_density", "lowres_vx", "lowres_vx_2LPT"}
+# These fields have vanishing means, so compare their standard deviations.
+STD_FIELDS = {"density", "velocity_z", "lowres_density", "lowres_vx", "lowres_vx_2LPT"}
 
 OPTIONS_TESTRUNS = {
     "simple": [18, {}],
@@ -523,11 +523,11 @@ def get_global_fields(
 ) -> set[str]:
     """Select global comparisons for the fields enabled by a configuration.
 
-    Coeval references include the initial-condition fields and use RMS for
-    zero-mean fields. Homogeneous recombinations are scalar, so they have a
-    global comparison even though they have no coeval power spectrum.
+    Coeval references include the initial-condition fields and use standard
+    deviations for zero-mean fields. Homogeneous recombinations are scalar,
+    so they have a global comparison even without a coeval power spectrum.
     Lightcone references use existing global means, omitting density and
-    velocity because their scales are covered by the coeval RMS comparisons.
+    velocity because their scales are covered by the coeval comparisons.
 
     Parameters
     ----------
@@ -539,7 +539,7 @@ def get_global_fields(
     Returns
     -------
     set of str
-        Fields whose means or RMS values must be compared.
+        Fields whose means or standard deviations must be compared.
     """
     fields = set(get_lc_fields(inputs))
     if kind == "coeval":
@@ -550,7 +550,7 @@ def get_global_fields(
 
 
 def coeval_global_quantities(coeval: Coeval) -> dict[str, un.Quantity]:
-    """Return unit-aware box means, using RMS for fields whose means vanish.
+    """Return unit-aware box means or standard deviations for zero-mean fields.
 
     Parameters
     ----------
@@ -565,8 +565,8 @@ def coeval_global_quantities(coeval: Coeval) -> dict[str, un.Quantity]:
     quantities = {}
     for name in sorted(get_global_fields(coeval.inputs, kind="coeval")):
         values = getattr(coeval, name)
-        if name in RMS_FIELDS:
-            value = np.sqrt(np.mean(np.square(values, dtype=np.float64)))
+        if name in STD_FIELDS:
+            value = np.std(values, dtype=np.float64)
         else:
             value = np.mean(values, dtype=np.float64)
         quantities[name] = un.Quantity(
