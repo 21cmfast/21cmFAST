@@ -6,8 +6,8 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-// since ffi.cdef() cannot include directives, we store the types and globals in another file
-//   Since it is unguarded, make sure to ONLY include this file from here
+// The types and globals are in a separate file (kept from the CFFI build, which could not read
+//   directives in it). It is unguarded, so include it ONLY from here.
 #include "_inputparams_wrapper.h"
 
 /* Enum-style option values from src/py21cmfast/wrapper/inputs.py */

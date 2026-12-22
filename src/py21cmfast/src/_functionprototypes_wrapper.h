@@ -1,6 +1,6 @@
-/* This file contains the repeated function prototypes which are needed by CFFI
-    to be included explicitly via ffi.cdef(), These are the only functions which
-    are visible to the python wrapper */
+/* This file contains the repeated function prototypes of the functions which are
+    visible to the python wrapper. The nanobind binding (_wrapper.cpp) must bind
+    each of them; tests/test_binding.py checks that it does. */
 
 /* OutputStruct COMPUTE FUNCTIONS */
 int ComputeInitialConditions(unsigned long long int random_seed, InitialConditions *boxes);

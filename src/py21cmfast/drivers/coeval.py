@@ -32,7 +32,11 @@ from ..wrapper.outputs import (
     RadiationFieldsSetup,
     TsBox,
 )
-from ..wrapper.photoncons import _get_photon_nonconservation_data, setup_photon_cons
+from ..wrapper.photoncons import (
+    _get_photon_nonconservation_data,
+    _photoncons_state,
+    setup_photon_cons,
+)
 from . import single_field as sf
 from ._param_config import high_level_func
 
@@ -696,8 +700,9 @@ def generate_coeval(
 
         prev_coeval = coeval
 
-    if lib.photon_cons_allocated:
+    if _photoncons_state.c_memory_allocated:
         lib.FreePhotonConsMemory()
+        _photoncons_state.c_memory_allocated = False
 
 
 def run_coeval(**kwargs) -> list[Coeval]:

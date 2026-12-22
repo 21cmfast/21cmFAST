@@ -5,7 +5,7 @@ import mpmath
 import numpy as np
 import pytest
 from matplotlib.colors import Normalize
-from py21cmfast.c_21cmfast import ffi, lib
+from py21cmfast.c_21cmfast import lib
 from scipy.stats import binned_statistic as binstat
 
 from py21cmfast import InputParameters
@@ -35,12 +35,12 @@ def call_test_filter(
     output_box = np.zeros((inputs.simulation_options.HII_DIM,) * 3, dtype="f8")
 
     status = lib.test_filter(
-        ffi.cast("float *", input_box.ctypes.data),
+        input_box,
         R,
         R_param,
         R_star,
         filter_flag,
-        ffi.cast("double *", output_box.ctypes.data),
+        output_box,
     )
     # If the C filter failed before writing, the zero-filled output would pass every check below.
     assert status == 0, f"test_filter returned error status {status}"

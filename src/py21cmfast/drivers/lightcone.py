@@ -31,6 +31,7 @@ from ..wrapper.outputs import (
     PerturbedField,
     TsBox,
 )
+from ..wrapper.photoncons import _photoncons_state
 from ._param_config import high_level_func
 from .coeval import (
     _obtain_starting_point_for_scrolling,
@@ -258,8 +259,9 @@ class LightCone:
         lightcone_filename: str | Path | None,
     ) -> Self:
         """Finalize lightcone at the last redshift (apply dvdr, rsds, trim)."""
-        if lib.photon_cons_allocated:
+        if _photoncons_state.c_memory_allocated:
             lib.FreePhotonConsMemory()
+            _photoncons_state.c_memory_allocated = False
 
         if include_dvdr_in_tau21:
             self.lightcones["brightness_temp"] = _apply_dvdr_in_tau21(
