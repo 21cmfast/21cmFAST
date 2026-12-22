@@ -2,7 +2,7 @@
 
 ## Do
 - use uv run for all project tooling commands (pytest, ruff, etc.)
-- setup environment with `CC=gcc uv pip install -e ".[dev]"`
+- setup environment with `uv pip install meson-python meson ninja setuptools-scm` and then `CC=gcc CXX=g++ uv pip install --no-build-isolation -e ".[dev]"`
 - add type hints for all new parameters
 - write or update tests for every behavior change
 - add numpydoc-style docstrings for new public modules, classes, and functions
