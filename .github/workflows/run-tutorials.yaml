@@ -21,6 +21,7 @@ jobs:
       PYTHON: ${{ matrix.python-version }}
       OS: ${{ matrix.os }}
       CC: gcc
+      CXX: g++
     name: Testing
     runs-on: ${{ matrix.os }}
     strategy:
