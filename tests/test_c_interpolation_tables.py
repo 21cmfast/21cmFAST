@@ -306,6 +306,35 @@ def test_inverse_cmf_tables(name, cond_type, delta_range, mass_range, plt):
     )
 
 
+def test_inverse_cmf_table_evaluates_every_element():
+    """The inverse CMF table evaluates every element, whatever the shape of the arrays.
+
+    The C function reads flat arrays. The binding used to count the elements from the
+    first two dimensions, which read a dimension that a 1-D array does not have and
+    left all but the first two dimensions of a 3-D array unevaluated.
+    """
+    redshift, kwargs = OPTIONS_HMF["PS"]
+    inputs = get_all_options_struct(redshift, **kwargs)["inputs"]
+    conditions = np.linspace(-0.5, 1.0, num=24).reshape(2, 3, 4)
+    probabilities = np.linspace(0.1, 0.9, num=24).reshape(2, 3, 4)
+
+    masses = cf.evaluate_inverse_table(
+        inputs=inputs,
+        cond_array=conditions,
+        probabilities=probabilities,
+        redshift=redshift,
+    )
+    flat = cf.evaluate_inverse_table(
+        inputs=inputs,
+        cond_array=conditions.ravel(),
+        probabilities=probabilities.ravel(),
+        redshift=redshift,
+    )
+
+    assert np.all(masses > 0)
+    np.testing.assert_array_equal(masses.ravel(), flat)
+
+
 @pytest.mark.parametrize("R", R_PARAM_LIST)
 def test_FgtrM_conditional_tables(R, delta_range, plt):
     redshift, kwargs = OPTIONS_HMF["PS"]  # always erfc
