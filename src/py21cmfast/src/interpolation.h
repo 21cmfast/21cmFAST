@@ -3,6 +3,10 @@
 
 #include <stdbool.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct RGTable1D {
     int n_bin;
     double x_min;
@@ -62,5 +66,9 @@ bool RGTable2D_out_of_bounds(RGTable2D *table, double x_val, double y_val);
 bool RGTable2Df_out_of_bounds(RGTable2D_f *table, double x_val, double y_val);
 bool RGTable1D_out_of_bounds(RGTable1D *table, double x_val);
 bool RGTable1Df_out_of_bounds(RGTable1D_f *table, double x_val);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

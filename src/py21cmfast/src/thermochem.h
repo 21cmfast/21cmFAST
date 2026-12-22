@@ -3,6 +3,9 @@
 
 #include "InputParameters.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 float ComputeTau(int Npoints, float *redshifts, float *global_xHI, float z_re_HeII);
 double molecular_cooling_threshold(float z);
 double atomic_cooling_threshold(float z);
@@ -26,4 +29,7 @@ void compute_mturns_inhomogeneous(double z, double M_turn_acg_homo, float J_21_L
 void compute_mturns(double z, float J_21_LW, float vcb, float Gamma12, float z_reion,
                     float *M_turn_acg, float *M_turn_mcg);
 
+#ifdef __cplusplus
+}
+#endif
 #endif

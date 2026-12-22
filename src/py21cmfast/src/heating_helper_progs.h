@@ -3,6 +3,10 @@
 
 #include "scaling_relations.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // * initialization routine * //
 int init_heat();
 
@@ -51,5 +55,9 @@ double nu_tau_one_acg(double zp, double zpp, double x_e, double log10_Mturn_acg,
 
 // xray heating integrals over frequency
 double integrate_over_nu(double zp, double local_x_e, double lower_int_limit, int FLAG);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

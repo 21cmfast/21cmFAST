@@ -4,6 +4,10 @@
 #include "InputParameters.h"
 #include "scaling_relations.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Functions within interp_tables.c need the parameter structures, but we don't want to pass them
 // all down the chain, so we broadcast them
 
@@ -83,5 +87,9 @@ void free_sigma_tables();
 void free_conditional_tables();
 void free_unconditional_tables();
 void free_dndm_tables();
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
