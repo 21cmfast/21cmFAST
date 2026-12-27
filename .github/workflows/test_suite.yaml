@@ -7,7 +7,7 @@ on:
   push:
     branches:
       - 'main'
-      - 'release-v*.x'
+      - 'maintenance'
   pull_request:
     branches:
       - '**'
