@@ -1,6 +1,6 @@
 name: Tests
 
-# Test on pushes to main and to the release maintenance branches (i.e. the merged
+# Test on pushes to main and to the maintenance branch (i.e. the merged
 # result of each PR), and on pull requests into them. Tag pushes are not tested,
 # since there's no extra code in them.
 on:
