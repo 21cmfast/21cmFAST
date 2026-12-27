@@ -1,8 +1,11 @@
 """Test the C interpolation tables."""
 
+from types import SimpleNamespace
+
 import matplotlib as mpl
 import numpy as np
 import pytest
+from scipy.special import erfc
 
 import py21cmfast as p21c
 from py21cmfast.wrapper import cfuncs as cf
@@ -964,6 +967,77 @@ def test_conditional_integral_methods(
     )
     np.testing.assert_allclose(
         integrals_mcg[1], integrals_mcg[0], atol=abs_tol, rtol=RELATIVE_TOLERANCE
+    )
+
+
+@pytest.mark.parametrize("log10_mturn_mcg", [5.5, 6.5])
+@pytest.mark.parametrize("integrand", INTEGRAND_OPTIONS)
+def test_gamma_approx_mcg_turnover(integrand: str, log10_mturn_mcg: float):
+    """Test that GAMMA-APPROX applies the lower turnover mass of MCGs.
+
+    The method uses sharp cutoffs at the two turnover masses. If the efficiencies do not
+    depend on mass, it reduces to the EPS collapsed fraction between these masses.
+    """
+    redshift = 15.0
+    radius = 10.0
+    densities = np.array([-0.5, 0.0, 0.5, 1.0])
+    log10_mturn_ref = 6.0
+
+    inputs = get_all_options_struct(
+        redshift,
+        USE_MCGS=True,
+        V_CB_MODEL="AVG-DEBUG",
+        POWER_SPECTRUM="EH",
+        HMF="PS",
+        RECOMB_MODEL="inhomogeneous",
+        R_BUBBLE_MAX=50.0,
+        USE_TS_FLUCT=True,
+        M_TURN_STELLAR_FEEDBACK=5.0,
+        ALPHA_STAR_MCG=0.0,
+        ALPHA_ESC=0.0,
+        INTEGRATION_METHOD_ACGS="GAMMA-APPROX",
+        INTEGRATION_METHOD_MCGS="GAMMA-APPROX",
+        USE_INTERPOLATION_TABLES="sigma-interpolation",
+    )["inputs"]
+
+    evaluate = cf.evaluate_SFRD_cond if integrand == "sfrd" else cf.evaluate_Nion_cond
+    mturn_acg = cf.get_atomic_cooling_mass_threshold(inputs=inputs, redshifts=redshift)
+    growth = cf.get_growth_factor(inputs=inputs, redshift=redshift)
+
+    def get_backend(log10_mturn: float) -> np.ndarray:
+        # Only the global turnover masses are read from this object
+        n_nodes = len(inputs.node_redshifts)
+        global_evolution = SimpleNamespace(
+            quantities={
+                "log10_mturn_acg": np.full(n_nodes, np.log10(mturn_acg)),
+                "log10_mturn_mcg": np.full(n_nodes, log10_mturn),
+            }
+        )
+        return evaluate(
+            inputs=inputs,
+            redshift=redshift,
+            radius=radius,
+            densities=densities,
+            global_evolution=global_evolution,
+        )[1]
+
+    def get_expected(log10_mturn: float) -> np.ndarray:
+        # Up to a constant efficiency, which cancels in the ratio below
+        masses = np.array(
+            [10**log10_mturn, float(mturn_acg), cf.get_condition_mass(inputs, radius)]
+        )
+        sigma_lo, sigma_hi, sigma_cond = cf.evaluate_sigma(
+            inputs=inputs, masses=masses
+        )[0]
+        barrier = (1.686 - densities) / growth
+        return erfc(barrier / np.sqrt(2 * (sigma_lo**2 - sigma_cond**2))) - erfc(
+            barrier / np.sqrt(2 * (sigma_hi**2 - sigma_cond**2))
+        )
+
+    np.testing.assert_allclose(
+        get_backend(log10_mturn_mcg) / get_backend(log10_mturn_ref),
+        get_expected(log10_mturn_mcg) / get_expected(log10_mturn_ref),
+        rtol=RELATIVE_TOLERANCE,
     )
 
 

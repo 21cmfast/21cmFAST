@@ -789,7 +789,7 @@ double MFIntegral_Approx(double lnM_lo, double lnM_hi, struct parameters_gsl_MF_
     double lnM_lo_limit = lnM_lo;
     double lnM_hi_limit = lnM_hi;
     //(Speed): by passing in log(M_turnover) i can avoid these 2 log calls
-    double lnMturn_l = abs(params.gamma_type < 4) ? log(params.Mturn_acg) : log(params.Mturn_mcg);
+    double lnMturn_l = abs(params.gamma_type) < 4 ? log(params.Mturn_acg) : log(params.Mturn_mcg);
     double lnMturn_u = log(params.Mturn_upper);
     //(Speed): LOG(MPIVOTn) can be pre-defined via macro
     double lnMp1 = log(MPIVOT1);
