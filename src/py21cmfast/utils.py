@@ -1,12 +1,25 @@
 """Utilities for interacting with 21cmFAST data structures."""
 
+from functools import lru_cache
 from operator import eq
 from typing import Any
+
+from astropy import units as un
 
 from .wrapper.inputs import InputParameters
 
 # allow print functions and ambiguous unicode characters
 # ruff: noqa: RUF001
+
+
+@lru_cache(maxsize=128)
+def _cached_unit(unit: str) -> un.UnitBase:
+    """Reuse parsed metadata units, without retaining any array data.
+
+    Astropy normalization can create collectable unit cycles. As in the output
+    constructors, reuse unit objects rather than constructing them on every read.
+    """
+    return un.Unit(unit)
 
 
 def recursive_difference(
