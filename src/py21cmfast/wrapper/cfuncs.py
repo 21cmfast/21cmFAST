@@ -1426,10 +1426,9 @@ def _get_log10mturns_helper(
             M_turn_acg = get_atomic_cooling_mass_threshold(
                 inputs=inputs, redshifts=redshifts
             )
-            M_turn_acg = np.maximum(
-                M_turn_acg, inputs.astro_params.M_TURN_STELLAR_FEEDBACK
+            log10mturns_acg = np.maximum(
+                np.log10(M_turn_acg), inputs.astro_params.M_TURN_STELLAR_FEEDBACK
             )
-            log10mturns_acg = np.log10(M_turn_acg)
         else:
             log10mturns_acg_global = global_quantities["log10_mturn_acg"]
             log10mturns_acg = np.interp(

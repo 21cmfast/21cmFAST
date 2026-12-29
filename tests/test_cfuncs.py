@@ -33,6 +33,18 @@ def default_global_evolution(default_input_struct_lc_mcgs):
     return p21c.run_global_evolution(inputs=default_input_struct_lc_mcgs)
 
 
+def test_acg_turnover_without_reionization_feedback():
+    """The cooling and stellar feedback thresholds dominate at different redshifts."""
+    inputs = p21c.InputParameters.from_template("Park19", random_seed=1)
+    inputs = inputs.evolve_input_structs(M_TURN_STELLAR_FEEDBACK=8.0)
+    redshifts = [8.0, 20.0]
+    cooling = cf.get_atomic_cooling_mass_threshold(inputs=inputs, redshifts=redshifts)
+    assert cooling[0] > 1e8 > cooling[1]
+
+    log10_acg, _ = cf._get_log10mturns_helper(inputs=inputs, redshifts=redshifts)
+    np.testing.assert_allclose(log10_acg, [np.log10(cooling[0]), 8.0], rtol=1e-7)
+
+
 @pytest.mark.parametrize("what_to_use", ["lightcone", "global_evolution", "nothing"])
 def test_run_lf(
     default_input_struct_lc,
