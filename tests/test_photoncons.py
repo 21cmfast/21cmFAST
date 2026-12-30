@@ -114,3 +114,21 @@ def test_get_photoncons_dz(tiny_inputs, tiny_ics):
     assert np.isclose(z_stored, 8.0, rtol=1e-6)
     assert np.isclose(z_adj, z_stored - dz, rtol=1e-6)
     assert np.isfinite(dz)
+
+
+def test_photoncons_const_ion_eff(tiny_inputs, tmp_path):
+    """Photon conservation calibration should accept SOURCE_MODEL='CONST-ION-EFF'."""
+    inputs = tiny_inputs.evolve_input_structs(
+        SOURCE_MODEL="CONST-ION-EFF",
+        HMF="PS",
+        PHOTON_CONS_TYPE="z-photoncons",
+        USE_METALLICITY=False,
+    )
+    coeval = p21c.run_coeval(
+        inputs=inputs,
+        out_redshifts=[8.0],
+        cache=p21c.OutputCache(tmp_path),
+        write=False,
+        regenerate=True,
+    )[0]
+    assert np.isfinite(coeval.neutral_fraction.mean())

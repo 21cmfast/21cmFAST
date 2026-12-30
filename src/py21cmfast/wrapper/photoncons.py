@@ -301,6 +301,7 @@ def calibrate_photon_cons(
 
     # Using the halo sampling twice would be very slow, so switch to L-INTEGRAL for the calibration
     source_model_calibration = {
+        "CONST-ION-EFF": "CONST-ION-EFF",
         "E-INTEGRAL": "E-INTEGRAL",
         "L-INTEGRAL": "L-INTEGRAL",
         "DEXM-ESF": "L-INTEGRAL",
