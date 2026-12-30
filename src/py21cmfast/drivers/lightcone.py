@@ -607,7 +607,9 @@ def _run_lightcone_from_perturbed_fields(
         write=write,
         progressbar=progressbar,
         photon_nonconservation_data=photon_nonconservation_data,
-        start_idx=lightcone._last_completed_node + 1,
+        # Not lightcone._last_completed_node + 1: the slices below the next node need the
+        # coeval of the node above it, which is only available down to node idx.
+        start_idx=idx + 1,
         init_coeval=prev_coeval,
         iokw=iokw,
     ):
