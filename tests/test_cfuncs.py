@@ -1005,17 +1005,18 @@ def test_mcg_history_independent_of_redshift_order(default_input_struct_lc, func
 
 
 def test_peebles_transfer_function(default_input_struct):
-    """The PEEBLES transfer function decreases with k, as the other ones."""
+    """The PEEBLES matter power spectrum follows the analytic Peebles transfer function."""
     k = np.array([0.1, 1.0, 10.0])
-    ref, peebles = (
-        cf.get_matter_power_values(
-            inputs=default_input_struct.evolve_input_structs(POWER_SPECTRUM=ps),
-            k_values=k,
-        )
-        for ps in ("BBKS", "PEEBLES")
-    )
-    # different fits, but they have the same normalisation and shape
-    np.testing.assert_allclose(np.log10(peebles), np.log10(ref), atol=0.5)
+    inputs = default_input_struct.evolve_input_structs(POWER_SPECTRUM="PEEBLES")
+    peebles = cf.get_matter_power_values(inputs=inputs, k_values=k)
+    cp = inputs.cosmo_params
+    gamma = cp.OMm * cp.hlittle * np.exp(-cp.OMb - cp.OMb / cp.OMm)
+    aa = 8.0 / (cp.hlittle * gamma)
+    bb = 4.7 / (cp.hlittle * gamma) ** 2
+    t_peebles = 1.0 / (1.0 + aa * k + bb * k**2)
+    expected_ratio = (k / k[0]) ** cp.POWER_INDEX * (t_peebles / t_peebles[0]) ** 2
+    assert np.all(peebles > 0)
+    np.testing.assert_allclose(peebles / peebles[0], expected_ratio, rtol=1e-5)
 
 
 @pytest.mark.parametrize("filt", ["spherical-tophat", "gaussian"])
