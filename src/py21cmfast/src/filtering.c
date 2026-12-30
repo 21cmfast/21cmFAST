@@ -46,6 +46,14 @@ double filter_function(double kR, int filter_type) {
     }
 }
 
+// Window function of sigma(M), in terms of the filter radius given by MtoR().
+// NOTE: for the gaussian filter, M = (2PI)^1.5 <rho> R^3 corresponds to W = exp(-(kR)^2 / 2) (as in
+//  dwdm_filter), whereas gaussian_filter takes the radius of the top hat with the same mass.
+double sigma_window_function(double kR, int filter_type) {
+    if (filter_type == FILTER_GAUSSIAN) return exp(-kR * kR / 2.0);
+    return filter_function(kR, filter_type);
+}
+
 // NOTE: Only used in dsigmasqdm, so I didn't bother making functions for each filter
 double dwdm_filter(double k, double R, int filter_type) {
     double kR = k * R;

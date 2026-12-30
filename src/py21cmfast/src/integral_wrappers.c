@@ -115,12 +115,15 @@ void get_unconditional_sfrd(int n_redshift, double *redshifts, double *log10_tur
         initialize_sfrd_unconditional_tables(zpp_interp_points_SFR, z_min, z_max + 0.01, &sc);
     }
 
+    ScalingConstants sc_z;
     for (i = 0; i < n_redshift; i++) {
+        // the atomic cooling threshold depends on redshift
+        sc_z = evolve_scaling_constants_to_redshift(redshifts[i], &sc, false);
         out_sfrd_acg[i] =
-            evaluate_sfrd_unconditional_acg(redshifts[i], log10_turnovers_acg[i], &sc);
+            evaluate_sfrd_unconditional_acg(redshifts[i], log10_turnovers_acg[i], &sc_z);
         if (astro_options_global->USE_MCGS) {
             out_sfrd_mcg[i] = evaluate_sfrd_unconditional_mcg(redshifts[i], log10_turnovers_acg[i],
-                                                              log10_turnovers_mcg[i], &sc);
+                                                              log10_turnovers_mcg[i], &sc_z);
         }
     }
 }
@@ -142,12 +145,15 @@ void get_unconditional_nion(int n_redshift, double *redshifts, double *log10_tur
     if (uses_hmf_interpolation(matter_options_global->USE_INTERPOLATION_TABLES)) {
         initialize_nion_unconditional_tables(zpp_interp_points_SFR, z_min, z_max + 0.01, &sc);
     }
+    ScalingConstants sc_z;
     for (i = 0; i < n_redshift; i++) {
+        // the atomic cooling threshold depends on redshift
+        sc_z = evolve_scaling_constants_to_redshift(redshifts[i], &sc, false);
         out_nion_acg[i] =
-            evaluate_nion_unconditional_acg(redshifts[i], log10_turnovers_acg[i], &sc);
+            evaluate_nion_unconditional_acg(redshifts[i], log10_turnovers_acg[i], &sc_z);
         if (astro_options_global->USE_MCGS)
             out_nion_mcg[i] = evaluate_nion_unconditional_mcg(redshifts[i], log10_turnovers_acg[i],
-                                                              log10_turnovers_mcg[i], &sc);
+                                                              log10_turnovers_mcg[i], &sc_z);
     }
 }
 

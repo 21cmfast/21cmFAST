@@ -105,7 +105,7 @@ double transfer_function_Peebles(double k) {
     aa = 8.0 / (cosmo_params_global->hlittle * gamma);
     bb = 4.7 / pow(cosmo_params_global->hlittle * gamma,
                    2);  // no ^2 in dsigmasq, but that makes no sense
-    return 1 + aa * k + bb * k * k;
+    return 1 / (1 + aa * k + bb * k * k);
 }
 
 // Actually from Davies, Efstathiou, Frenk & White 1985 ApJ 292, 371
@@ -361,24 +361,21 @@ double dsigma_dk(double k, void *params) {
     int filter = pars->filter_type;
 
     kR = k * Radius;
-    w = filter_function(kR, filter);
+    w = sigma_window_function(kR, filter);
     p = power_in_k(k);
 
     return k * k * p * w * w / (2.0 * M_PI * M_PI);
 }
-double sigma_z0(double M) {
+static double sigma_z0_radius(double Radius, int filter_type) {
     double result, error, lower_limit, upper_limit;
     gsl_function F;
     double rel_tol = FRACT_FLOAT_ERR * 10;  //<- relative tolerance
     gsl_integration_workspace *w = gsl_integration_workspace_alloc(1000);
 
-    double Radius = MtoR(M);
-
     lower_limit = 1.0e-99 / Radius;  // kstart
     upper_limit = 350.0 / Radius;    // kend;
 
-    struct SigmaIntegralParams sigma_params = {.radius = Radius,
-                                               .filter_type = matter_options_global->FILTER};
+    struct SigmaIntegralParams sigma_params = {.radius = Radius, .filter_type = filter_type};
     F.function = &dsigma_dk;
     F.params = &sigma_params;
 
@@ -394,7 +391,7 @@ double sigma_z0(double M) {
         LOG_ERROR(
             "(function argument): lower_limit=%e upper_limit=%e rel_tol=%e result=%e error=%e",
             lower_limit, upper_limit, rel_tol, result, error);
-        LOG_ERROR("data: M=%e", M);
+        LOG_ERROR("data: R=%e", Radius);
         CATCH_GSL_ERROR(status);
     }
 
@@ -402,6 +399,8 @@ double sigma_z0(double M) {
 
     return sqrt(result);
 }
+
+double sigma_z0(double M) { return sigma_z0_radius(MtoR(M), matter_options_global->FILTER); }
 
 /*
  FUNCTION dsigmasqdm_z0(M)
@@ -545,7 +544,9 @@ void init_ps() {
         // dimensionless primodial curvature power spectrumis and the transfer function
         // T(k)=delta(k,z=0)/zeta(k), is sigma_norm = 1!
         cosmo_consts.sigma_norm = 1;
-        cosmo_consts.sigma_norm = pow(cosmo_tables_global->ps_norm / sigma_z0(RtoM(Radius_8)), 2);
+        cosmo_consts.sigma_norm = pow(
+            // SIGMA_8 is defined with a top-hat window, whatever filter is used for sigma(M)
+            cosmo_tables_global->ps_norm / sigma_z0_radius(Radius_8, FILTER_TOPHAT), 2);
     } else {
         // Otherwise, if we use A_s to normalize the power spectrum (and don't care about SIGMA_8),
         // sigma_norm = 2*pi^2. This ensures that the dimensionless power spectrum of the primordial

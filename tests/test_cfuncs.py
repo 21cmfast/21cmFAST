@@ -967,3 +967,81 @@ def test_roundtrip_mturns(default_input_struct_ts, v_cb_model):
             np.log10(M_turn_mcg_global),
             rtol=1e-4,
         )
+
+
+@pytest.mark.parametrize("hmf", ["PS", "ST"])
+def test_xray_emissivity_of_collapsed_cells(default_input_struct_ts, hmf):
+    """The X-ray emissivity is continuous where the density exceeds the barrier."""
+    inputs = default_input_struct_ts.evolve_input_structs(USE_METALLICITY=True, HMF=hmf)
+    # just below and above 0.99 delta_crit for PS; ST has a lower barrier
+    densities = np.array([1.5, 1.6, 1.8, 3.0])
+    kw = {"inputs": inputs, "redshift": 7.0, "radius": 1.25, "densities": densities}
+    xray = cf.evaluate_Xray_cond(**kw)
+    sfrd = cf.evaluate_SFRD_cond(**kw)[0]
+    assert np.all(xray > 0)
+    assert np.all(sfrd > 0)
+    ratio = xray / sfrd
+    np.testing.assert_allclose(ratio, ratio[0], rtol=0.2)
+
+
+@pytest.mark.parametrize("func", [cf.evaluate_SFRD_z, cf.evaluate_Nion_z])
+def test_mcg_history_independent_of_redshift_order(default_input_struct_lc, func):
+    """The MCG contribution must not depend on the order of the redshifts."""
+    inputs = default_input_struct_lc.evolve_input_structs(
+        USE_MCGS=True,
+        V_CB_MODEL="AVG-DEBUG",
+        RECOMB_MODEL="inhomogeneous",
+        R_BUBBLE_MAX=50.0,
+        USE_TS_FLUCT=True,
+        USE_REIONIZATION_PHOTOHEATING_FEEDBACK=False,
+        M_TURN_STELLAR_FEEDBACK=5.0,
+    ).with_logspaced_redshifts(zmin=6, step=1.2)
+    z = np.array([8.0, 12.0, 16.0])
+    kw = {"inputs": inputs, "global_evolution": p21c.run_global_evolution(inputs)}
+    up = func(redshifts=z, **kw)[1]
+    down = func(redshifts=z[::-1], **kw)[1]
+    assert np.all(up > 0)
+    np.testing.assert_allclose(up, down[::-1], rtol=1e-2)
+
+
+def test_peebles_transfer_function(default_input_struct):
+    """The PEEBLES matter power spectrum follows the analytic Peebles transfer function."""
+    k = np.array([0.1, 1.0, 10.0])
+    inputs = default_input_struct.evolve_input_structs(POWER_SPECTRUM="PEEBLES")
+    peebles = cf.get_matter_power_values(inputs=inputs, k_values=k)
+    cp = inputs.cosmo_params
+    gamma = cp.OMm * cp.hlittle * np.exp(-cp.OMb - cp.OMb / cp.OMm)
+    aa = 8.0 / (cp.hlittle * gamma)
+    bb = 4.7 / (cp.hlittle * gamma) ** 2
+    t_peebles = 1.0 / (1.0 + aa * k + bb * k**2)
+    expected_ratio = (k / k[0]) ** cp.POWER_INDEX * (t_peebles / t_peebles[0]) ** 2
+    assert np.all(peebles > 0)
+    np.testing.assert_allclose(peebles / peebles[0], expected_ratio, rtol=1e-5)
+
+
+@pytest.mark.parametrize("filt", ["spherical-tophat", "gaussian"])
+def test_sigma_derivative_is_consistent(default_input_struct, filt):
+    """dsigma^2/dM must be the derivative of sigma^2, for both filters."""
+    inputs = default_input_struct.evolve_input_structs(
+        FILTER=filt, USE_INTERPOLATION_TABLES="no-interpolation"
+    )
+    m = np.logspace(9, 14, 6)
+    eps = 1e-3
+    _, dsigmasq = cf.evaluate_sigma(inputs=inputs, masses=m)
+    hi, _ = cf.evaluate_sigma(inputs=inputs, masses=m * (1 + eps))
+    lo, _ = cf.evaluate_sigma(inputs=inputs, masses=m * (1 - eps))
+    np.testing.assert_allclose(dsigmasq, (hi**2 - lo**2) / (2 * eps * m), rtol=1e-3)
+
+
+def test_gaussian_filter_sigma8_normalisation(default_input_struct):
+    """SIGMA_8 normalisation must use the top-hat window even when FILTER='gaussian'."""
+    k = np.logspace(-4, 2, 200)
+    pk_tophat = cf.get_matter_power_values(
+        inputs=default_input_struct.evolve_input_structs(FILTER="spherical-tophat"),
+        k_values=k,
+    )
+    pk_gauss = cf.get_matter_power_values(
+        inputs=default_input_struct.evolve_input_structs(FILTER="gaussian"),
+        k_values=k,
+    )
+    np.testing.assert_allclose(pk_gauss, pk_tophat, rtol=1e-5)
