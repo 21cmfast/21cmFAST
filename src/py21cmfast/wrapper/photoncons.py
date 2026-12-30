@@ -387,6 +387,13 @@ def calibrate_photon_cons(
     fast_node_redshifts = np.array(fast_node_redshifts[::-1])
     neutral_fraction_photon_cons = np.array(neutral_fraction_photon_cons[::-1])
 
+    if len(fast_node_redshifts) < 2:
+        raise ValueError(
+            f"Photon conservation calibration produced {len(fast_node_redshifts)} "
+            f"sample(s) (need at least 2); PHOTONCONS_CALIBRATION_END="
+            f"{inputs.astro_params.PHOTONCONS_CALIBRATION_END} may be too high."
+        )
+
     # Construct the spline for the calibration curve
     logger.info("Calibrating photon conservation correction")
     _calibrate_photon_conservation_correction(

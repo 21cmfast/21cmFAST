@@ -186,3 +186,15 @@ def test_recalibration_replaces_previous_state(tiny_inputs, tiny_ics):
     lib.FreePhotonConsMemory()
 
     assert np.isclose(dz_after, dz_clean, rtol=1e-5)
+
+
+def test_calibrate_photon_cons_too_few_samples(tiny_inputs, tiny_ics):
+    """Calibration with fewer than two redshift samples must raise ValueError."""
+    from py21cmfast.wrapper import photoncons
+
+    inputs = tiny_inputs.evolve_input_structs(
+        PHOTON_CONS_TYPE="z-photoncons",
+        PHOTONCONS_CALIBRATION_END=20.0,
+    )
+    with pytest.raises(ValueError, match="at least 2"):
+        photoncons.calibrate_photon_cons(inputs=inputs, initial_conditions=tiny_ics)
