@@ -773,3 +773,56 @@ def test_radiation_fields_with_zero_sfr(
 
     for field in output_fields:
         assert np.all(getattr(radiation_fields, field) == 0.0)
+
+
+def test_setup_radiation_fields_mturn_stellar_feedback_units(tmp_path):
+    """Shells beyond source_z_max must compare mturn_MCG against 10**M_TURN_STELLAR_FEEDBACK."""
+    from py21cmfast.drivers import single_field as sf
+
+    inputs = p21c.InputParameters.from_template(
+        "simple", random_seed=1, node_redshifts=[20.5, 19.5, 18.5]
+    ).evolve_input_structs(
+        HII_DIM=16,
+        DIM=32,
+        BOX_LEN=50.0,
+        N_THREADS=2,
+        USE_TS_FLUCT=True,
+        USE_MCGS=True,
+        RECOMB_MODEL="inhomogeneous",
+        R_BUBBLE_MAX=50.0,
+        USE_REIONIZATION_PHOTOHEATING_FEEDBACK=False,
+        M_TURN_STELLAR_FEEDBACK=7.5,
+        F_STAR7_MCG=-2.0,
+        USE_METALLICITY=False,
+        V_CB_MODEL="AVG-AUTO",
+        Z_HEAT_MAX=20.0,
+    )
+    ic = p21c.compute_initial_conditions(inputs=inputs)
+    coevals = p21c.run_coeval(
+        inputs=inputs,
+        out_redshifts=[20.5, 19.5],
+        cache=p21c.OutputCache(tmp_path),
+        write=False,
+        regenerate=True,
+        initial_conditions=ic,
+    )
+    pf = p21c.perturb_field(redshift=18.5, inputs=inputs, initial_conditions=ic)
+    last = coevals[-1]
+    emiss = sf.compute_emissivity_fields(
+        redshift=18.5,
+        inputs=inputs,
+        initial_conditions=ic,
+        perturbed_field=pf,
+        previous_spin_temp=last.ts_box,
+        previous_ionize_box=last.ionized_box,
+    )
+    rad_setup = sf.setup_radiation_fields(
+        redshift=18.5,
+        emissivity_fields_list=[c.emissivity_fields for c in coevals] + [emiss],
+        previous_spin_temp=last.ts_box,
+    )
+    zpp = np.asarray(rad_setup.zpp_avg)
+    mturn = np.asarray(rad_setup.ave_log10_MturnLW)
+    beyond = zpp >= rad_setup.source_z_max
+    assert np.any(beyond)
+    assert np.all(mturn[beyond] >= inputs.astro_params.M_TURN_STELLAR_FEEDBACK - 1e-6)
