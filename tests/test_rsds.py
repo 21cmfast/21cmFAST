@@ -525,3 +525,19 @@ def test_coeval_rsds_non_cubic_along_axis(axis):
         -1,
     )
     np.testing.assert_allclose(out, expected, rtol=1e-6, atol=1e-6)
+
+
+def test_dvdr_uses_slice_distances(default_input_struct):
+    """The velocity gradient takes the distances of the slices into account."""
+    H = default_input_struct.cosmo_params.cosmo.H(8.0).to_value("1/s")
+    distances = np.linspace(9000, 9005, 11)
+    v = np.broadcast_to(0.1 * H * distances, (2, 2, 11))  # dv/dr = 0.1 H
+    tb = include_dvdr_in_tau21(
+        brightness_temp=np.ones_like(v),
+        los_velocity=v,
+        redshifts=8.0,
+        inputs=default_input_struct,
+        periodic=False,
+        los_distances=distances * units.Mpc,
+    )
+    np.testing.assert_allclose(tb, 1 / 1.1, rtol=1e-6)

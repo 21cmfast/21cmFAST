@@ -19,6 +19,7 @@ def gradient_term(
     inputs: InputParameters,
     periodic: bool,
     clip: bool,
+    los_distances: units.Quantity | None = None,
 ) -> np.ndarray:
     """Compute the velocity-gradient term g = |1 + H^-1 dv/dr| along the line-of-sight.
 
@@ -41,6 +42,10 @@ def gradient_term(
     clip
         Whether to clip H^-1 dv/dr to the range [-MAX_DVDR, MAX_DVDR], where MAX_DVDR
         is ``inputs.astro_params.MAX_DVDR``.
+    los_distances
+        The comoving distances of the line-of-sight slices. By default, the slices are
+        assumed to be separated by the size of a (low-resolution) cell of the box.
+        Only used if ``periodic`` is False.
 
     Returns
     -------
@@ -61,7 +66,7 @@ def gradient_term(
     else:
         vel_gradient = np.gradient(
             los_velocity * units.Mpc / units.s,
-            dx_los * units.Mpc,
+            dx_los * units.Mpc if los_distances is None else los_distances,
             axis=-1,
             edge_order=2,
         )
@@ -82,6 +87,7 @@ def include_dvdr_in_tau21(
     inputs: InputParameters,
     periodic: bool,
     tau_21: np.ndarray | None = None,
+    los_distances: units.Quantity | None = None,
 ) -> np.ndarray:
     """Include velocity gradient corrections to the brightness temperature field.
 
@@ -99,6 +105,10 @@ def include_dvdr_in_tau21(
         A box of the 21cm optical depth. Not required if inputs.astro_options.USE_TS_FLUCT = False.
     periodic
         Whether to assume periodic boundary conditions along the line-of-sight.
+    los_distances
+        The comoving distances of the line-of-sight slices. By default, the slices are
+        assumed to be separated by the size of a (low-resolution) cell of the box.
+        Only used if ``periodic`` is False.
 
     Returns
     -------
@@ -126,6 +136,7 @@ def include_dvdr_in_tau21(
         inputs=inputs,
         periodic=periodic,
         clip=not inputs.astro_options.USE_TS_FLUCT,
+        los_distances=los_distances,
     )
 
     if not inputs.astro_options.USE_TS_FLUCT:

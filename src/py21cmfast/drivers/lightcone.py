@@ -274,6 +274,7 @@ class LightCone:
                     else None
                 ),
                 periodic=False,
+                los_distances=self.lightcone_distances,
             )
             # The checkpoints hold the uncorrected field, so update the file too
             if lightcone_filename and Path(lightcone_filename).exists():
