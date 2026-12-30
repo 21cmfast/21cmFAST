@@ -1012,3 +1012,31 @@ def test_peebles_transfer_function(default_input_struct):
     )
     # different fits, but they have the same normalisation and shape
     np.testing.assert_allclose(np.log10(peebles), np.log10(ref), atol=0.5)
+
+
+@pytest.mark.parametrize("filt", ["spherical-tophat", "gaussian"])
+def test_sigma_derivative_is_consistent(default_input_struct, filt):
+    """dsigma^2/dM must be the derivative of sigma^2, for both filters."""
+    inputs = default_input_struct.evolve_input_structs(
+        FILTER=filt, USE_INTERPOLATION_TABLES="no-interpolation"
+    )
+    m = np.logspace(9, 14, 6)
+    eps = 1e-3
+    _, dsigmasq = cf.evaluate_sigma(inputs=inputs, masses=m)
+    hi, _ = cf.evaluate_sigma(inputs=inputs, masses=m * (1 + eps))
+    lo, _ = cf.evaluate_sigma(inputs=inputs, masses=m * (1 - eps))
+    np.testing.assert_allclose(dsigmasq, (hi**2 - lo**2) / (2 * eps * m), rtol=1e-3)
+
+
+def test_gaussian_filter_sigma8_normalisation(default_input_struct):
+    """SIGMA_8 normalisation must use the top-hat window even when FILTER='gaussian'."""
+    k = np.logspace(-4, 2, 200)
+    pk_tophat = cf.get_matter_power_values(
+        inputs=default_input_struct.evolve_input_structs(FILTER="spherical-tophat"),
+        k_values=k,
+    )
+    pk_gauss = cf.get_matter_power_values(
+        inputs=default_input_struct.evolve_input_structs(FILTER="gaussian"),
+        k_values=k,
+    )
+    np.testing.assert_allclose(pk_gauss, pk_tophat, rtol=1e-5)
