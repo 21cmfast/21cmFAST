@@ -114,6 +114,8 @@ def test_get_photoncons_dz(tiny_inputs, tiny_ics):
     assert np.isclose(z_stored, 8.0, rtol=1e-6)
     assert np.isclose(z_adj, z_stored - dz, rtol=1e-6)
     assert np.isfinite(dz)
+    assert dz > 0
+    assert z_adj < z_stored
 
 
 def test_photoncons_const_ion_eff(tiny_inputs, tmp_path):
