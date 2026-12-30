@@ -1197,7 +1197,8 @@ double xray_emissivity_conditional_acg(double redshift, double growthf, double l
         // this limit is not ideal, but covers floating point errors when we set lnM2==log(M_cond)
         // NOTE: condition mass is used as if it were Lagrangian (no 1+delta)
         if (lnM_cond * (1 - FRACT_FLOAT_ERR) <= lnM2)
-            return xray_fraction_doublePL_acg(lnM_cond, &params) / exp(lnM_cond);
+            return xray_fraction_doublePL_acg(lnM_cond, &params) / exp(lnM_cond) * RHOcrit *
+                   cosmo_params_global->OMm;
         else
             return 0.;
     }
@@ -1244,7 +1245,8 @@ double xray_emissivity_conditional_mcg(double redshift, double growthf, double l
         // this limit is not ideal, but covers floating point errors when we set lnM2==log(M_cond)
         // NOTE: condition mass is used as if it were Lagrangian (no 1+delta)
         if (lnM_cond * (1 - FRACT_FLOAT_ERR) <= lnM2)
-            return xray_fraction_doublePL_mcg(lnM_cond, &params) / exp(lnM_cond);
+            return xray_fraction_doublePL_mcg(lnM_cond, &params) / exp(lnM_cond) * RHOcrit *
+                   cosmo_params_global->OMm;
         else
             return 0.;
     }

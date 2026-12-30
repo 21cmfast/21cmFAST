@@ -967,3 +967,14 @@ def test_roundtrip_mturns(default_input_struct_ts, v_cb_model):
             np.log10(M_turn_mcg_global),
             rtol=1e-4,
         )
+
+
+@pytest.mark.parametrize("hmf", ["PS", "ST"])
+def test_xray_emissivity_of_collapsed_cells(default_input_struct_ts, hmf):
+    """The X-ray emissivity is continuous where the density exceeds the barrier."""
+    inputs = default_input_struct_ts.evolve_input_structs(USE_METALLICITY=True, HMF=hmf)
+    # just below and above 0.99 delta_crit for PS; ST has a lower barrier
+    densities = np.array([1.5, 1.6, 1.8, 3.0])
+    kw = {"inputs": inputs, "redshift": 7.0, "radius": 1.25, "densities": densities}
+    ratio = cf.evaluate_Xray_cond(**kw) / cf.evaluate_SFRD_cond(**kw)[0]
+    np.testing.assert_allclose(ratio, ratio[0], rtol=0.2)
