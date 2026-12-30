@@ -256,3 +256,15 @@ def test_bad_initial_density_array(
             inputs=default_input_struct,
             initial_density=np.zeros((single_pxl_array_mean_zero.shape[0] * 2,) * 3),
         )
+
+
+def test_bad_initial_density_negative_mean(
+    default_input_struct: p21c.InputParameters, single_pxl_array_mean_zero: np.ndarray
+):
+    """Test that a negative non-zero mean initial_density triggers the warning."""
+    with pytest.warns(UserWarning, match="initial_density has mean -1.0"):
+        ic_neg = p21c.compute_initial_conditions(
+            inputs=default_input_struct,
+            initial_density=-np.ones_like(single_pxl_array_mean_zero),
+        )
+    assert isinstance(ic_neg, p21c.InitialConditions)

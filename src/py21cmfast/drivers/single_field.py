@@ -95,7 +95,7 @@ def compute_initial_conditions(
         return ics
     else:
         if initial_density is not None:
-            if np.abs(initial_density.mean() > 1e-3):
+            if np.abs(initial_density.mean()) > 1e-3:
                 warnings.warn(
                     f"Your initial_density has mean {initial_density.mean()}. "
                     + "Make sure you know what you are doing.",
