@@ -412,4 +412,9 @@ def test_lightcone_difference_with_z_range(lc):
     _, ax = plotting.lightcone_sliceplot(
         lc, lightcone2=lc, z_range=(z[2], z[-2]), cmap="viridis"
     )
-    assert ax.images[0].get_cmap().name == "viridis"
+    img = ax.images[0]
+    assert img.get_cmap().name == "viridis"
+    assert img.get_array().shape[1] == len(z) - 4
+    extent = img.get_extent()
+    assert np.isclose(extent[0], lc.lightcone_coords[2].to_value("Mpc"))
+    assert np.isclose(extent[1], lc.lightcone_coords[-2].to_value("Mpc"))
