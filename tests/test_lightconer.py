@@ -497,3 +497,16 @@ def test_los_velocity_as_first_quantity():
     assert any(q == "los_velocity" for q, _ in b)
     for k in a:
         np.testing.assert_allclose(a[k], b[k])
+
+
+@pytest.mark.parametrize("cell_size", [0.9, 1.4, 1.5, 2.3])
+def test_rectilinear_uses_consecutive_slices(cell_size):
+    """Consecutive slices of the lightcone are consecutive slices of the coeval."""
+    res = cell_size * un.Mpc
+    lcner = lcn.RectilinearLightconer.between_redshifts(8.0, 8.5, resolution=res)
+    box = np.arange(5000.0)[None, None, :]
+    slices = [
+        lcner.coeval_subselect(d, box, res)[0, 0]
+        for d in lcner.get_lc_distances_in_pixels(res)
+    ]
+    np.testing.assert_array_equal(np.diff(slices), 1)

@@ -528,7 +528,8 @@ class RectilinearLightconer(Lightconer):
         # This makes the back of the lightcone exactly line up with the back of the
         # coeval box at that redshift, modulo the index_offset.
         lcpix = self.get_lc_distances_in_pixels(coeval_res)
-        lcidx = int((lcpix.max() - lcd + 1 * pixel).to_value(pixel))
+        # The tolerance avoids repeating a slice due to rounding errors.
+        lcidx = int(np.floor((lcpix.max() - lcd + 1 * pixel).to_value(pixel) + 1e-6))
         return coeval.take(-lcidx + self.index_offset, axis=2, mode="wrap")
 
     def construct_lightcone(
