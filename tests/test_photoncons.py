@@ -102,3 +102,15 @@ def test_z_photoncons_follows_analytic_history(tmp_path):
     mask = (analytic > 0.3) & (analytic < 0.95)
     rms = np.sqrt(np.mean((x_hi[mask] - analytic[mask]) ** 2))
     assert rms < 0.015
+
+
+def test_get_photoncons_dz(tiny_inputs, tiny_ics):
+    """get_photoncons_dz should pass ZPRIME_STEP_FACTOR and return the adjusted z."""
+    from py21cmfast.wrapper import photoncons
+
+    inputs = tiny_inputs.evolve_input_structs(PHOTON_CONS_TYPE="z-photoncons")
+    photoncons.setup_photon_cons(initial_conditions=tiny_ics, inputs=inputs)
+    z_adj, z_stored, dz = photoncons.get_photoncons_dz(inputs=inputs, redshift=8.0)
+    assert np.isclose(z_stored, 8.0, rtol=1e-6)
+    assert np.isclose(z_adj, z_stored - dz, rtol=1e-6)
+    assert np.isfinite(dz)

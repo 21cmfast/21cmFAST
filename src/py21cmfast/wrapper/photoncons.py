@@ -401,6 +401,7 @@ def get_photoncons_dz(inputs, redshift, **kwargs):
     redshift_pc_in = np.array([redshift]).astype("f4")
     stored_redshift_pc_in = np.array([redshift]).astype("f4")
     lib.adjust_redshifts_for_photoncons(
+        inputs.simulation_options.ZPRIME_STEP_FACTOR,
         ffi.cast("float *", redshift_pc_in.ctypes.data),
         ffi.cast("float *", stored_redshift_pc_in.ctypes.data),
         ffi.cast("float *", deltaz.ctypes.data),
