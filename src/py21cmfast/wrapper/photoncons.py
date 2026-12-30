@@ -325,6 +325,9 @@ def calibrate_photon_cons(
     # Arrays for redshift and neutral fraction for the calibration curve
     neutral_fraction_photon_cons = []
 
+    # Free any splines left over from an earlier calibration so the new one is not ignored
+    lib.FreePhotonConsMemory()
+
     # Initialise the analytic expression for the reionisation history
     logger.info("About to start photon conservation correction")
     _init_photon_conservation_correction(inputs=inputs, **kwargs)

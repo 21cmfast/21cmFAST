@@ -156,3 +156,33 @@ def test_z_photoncons_incomplete_reionization(tiny_inputs, tiny_ics):
     assert np.all(np.isfinite(dzs))
     assert np.all(dzs > 0.1)
     assert np.max(np.abs(np.diff(dzs))) < 0.1
+
+
+def test_recalibration_replaces_previous_state(tiny_inputs, tiny_ics):
+    """A new calibration must replace any leftover photoncons splines in C."""
+    from py21cmfast.c_21cmfast import lib
+
+    from py21cmfast.wrapper import photoncons
+
+    inputs_a = tiny_inputs.evolve_input_structs(
+        PHOTON_CONS_TYPE="z-photoncons", F_ESC10_ACG=-1.35
+    )
+    inputs_b = tiny_inputs.evolve_input_structs(
+        PHOTON_CONS_TYPE="z-photoncons", F_ESC10_ACG=-0.7
+    )
+
+    # Calibrate inputs_a and allocate its deltaz spline without freeing
+    photoncons.setup_photon_cons(initial_conditions=tiny_ics, inputs=inputs_a)
+    photoncons.get_photoncons_dz(inputs=inputs_a, redshift=8.0)
+
+    # Recalibrate for inputs_b without freeing first
+    photoncons.setup_photon_cons(initial_conditions=tiny_ics, inputs=inputs_b)
+    _, _, dz_after = photoncons.get_photoncons_dz(inputs=inputs_b, redshift=8.0)
+
+    # Compare against a clean calibration of inputs_b
+    lib.FreePhotonConsMemory()
+    photoncons.setup_photon_cons(initial_conditions=tiny_ics, inputs=inputs_b)
+    _, _, dz_clean = photoncons.get_photoncons_dz(inputs=inputs_b, redshift=8.0)
+    lib.FreePhotonConsMemory()
+
+    assert np.isclose(dz_after, dz_clean, rtol=1e-5)
