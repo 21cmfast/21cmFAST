@@ -404,3 +404,12 @@ def test_global_plot_ylabel(lc: p21c.LightCone, ylabel: str):
     _fig, ax = plotting.plot_global_history(lc, ylabel=ylabel)
 
     assert ax.yaxis.get_label().get_text() == ylabel
+
+
+def test_lightcone_difference_with_z_range(lc):
+    """The difference of two lightcones can be restricted to a range of redshifts."""
+    z = lc.lightcone_redshifts
+    _, ax = plotting.lightcone_sliceplot(
+        lc, lightcone2=lc, z_range=(z[2], z[-2]), cmap="viridis"
+    )
+    assert ax.images[0].get_cmap().name == "viridis"
