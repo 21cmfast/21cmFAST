@@ -243,7 +243,8 @@ def apply_rsds(
     # We transform rectilinear lightcone to be an angular-like lightcone
     field_dimensions = len(field.shape)
     if field_dimensions == 3:
-        field = field.reshape((field.shape[0] * field.shape[1], -1))
+        orig_shape = field.shape
+        field = field.reshape((orig_shape[0] * orig_shape[1], -1))
         los_displacement = los_displacement.reshape(
             (los_displacement.shape[0] * los_displacement.shape[1], -1)
         )
@@ -258,13 +259,7 @@ def apply_rsds(
 
     # And now we transform back to a rectilinear-like lightcone
     if field_dimensions == 3:
-        field_with_rsds = field_with_rsds.reshape(
-            (
-                int(np.sqrt(field_with_rsds.shape[0])),
-                int(np.sqrt(field_with_rsds.shape[0])),
-                -1,
-            )
-        )
+        field_with_rsds = field_with_rsds.reshape(orig_shape)
     return field_with_rsds
 
 

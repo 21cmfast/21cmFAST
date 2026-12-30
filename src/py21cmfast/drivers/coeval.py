@@ -288,14 +288,21 @@ class Coeval:
                     "wish to set axis=`" + axis + "'."
                 )
 
-        return include_dvdr_in_tau21(
-            brightness_temp=self.brightness_temp,
-            los_velocity=getattr(self, "velocity_" + axis),
+        # The functions in rsds.py take the last axis as the line-of-sight
+        ax = "xyz".index(axis)
+        tau_21 = None
+        if self.inputs.astro_options.USE_TS_FLUCT:
+            tau_21 = np.swapaxes(self.tau_21, ax, -1)
+
+        tb_with_dvdr = include_dvdr_in_tau21(
+            brightness_temp=np.swapaxes(self.brightness_temp, ax, -1),
+            los_velocity=np.swapaxes(getattr(self, "velocity_" + axis), ax, -1),
             redshifts=self.redshift,  # TODO: do we want to use a single redshift? Or a redshift array that is determined from the coeval los?
             inputs=self.inputs,
-            tau_21=self.tau_21 if self.inputs.astro_options.USE_TS_FLUCT else None,
+            tau_21=tau_21,
             periodic=periodic,
         )
+        return np.swapaxes(tb_with_dvdr, ax, -1)
 
     def apply_rsds(
         self,
@@ -345,11 +352,10 @@ class Coeval:
         # velocity-gradient corrections, so it is density-like
         density_like = field == "brightness_temp" or field in _DENSITY_LIKE_QUANTITIES
 
-        return apply_rsds(
-            field=getattr(self, field),
-            los_velocity=getattr(self, "velocity_" + axis),
-            redshifts=self.redshift,  # TODO: do we want to use a single redshift? Or a redshift array that is determined from the coeval los?
-            inputs=self.inputs,
+        return Coeval._shift_along_los(
+            self,
+            getattr(self, field),
+            axis=axis,
             periodic=periodic,
             n_rsd_subcells=n_rsd_subcells,
             density_like=density_like,
@@ -377,42 +383,44 @@ class Coeval:
         field_with_rsds
             A box of the brightness temperature, with velocity gradient corrections and redshift-space distortions.
         """
-        if not hasattr(self, "velocity_" + axis):
-            if axis not in ["x", "y", "z"]:
-                raise ValueError("`axis` can only be `x`, `y` or `z`.")
-            else:
-                raise ValueError(
-                    "You asked for axis = '"
-                    + axis
-                    + "', but the coeval doesn't have velocity_"
-                    + axis
-                    + "!"
-                    " Set matter_options.KEEP_3D_VELOCITIES=True next time you call run_coeval if you "
-                    "wish to set axis=`" + axis + "'."
-                )
-
-        tb_with_dvdr = include_dvdr_in_tau21(
-            brightness_temp=self.brightness_temp,
-            los_velocity=getattr(self, "velocity_" + axis),
-            redshifts=self.redshift,  # TODO: do we want to use a single redshift? Or a redshift array that is determined from the coeval los?
-            inputs=self.inputs,
-            tau_21=self.tau_21 if self.inputs.astro_options.USE_TS_FLUCT else None,
-            periodic=periodic,
-        )
+        tb_with_dvdr = Coeval.include_dvdr_in_tau21(self, axis=axis, periodic=periodic)
 
         # The brightness temperature with velocity-gradient corrections is not
         # density-like: it keeps its values when mapped to redshift space. The Jacobian
         # is clipped exactly as in include_dvdr_in_tau21.
-        return apply_rsds(
-            field=tb_with_dvdr,
-            los_velocity=getattr(self, "velocity_" + axis),
-            redshifts=self.redshift,  # TODO: do we want to use a single redshift? Or a redshift array that is determined from the coeval los?
-            inputs=self.inputs,
+        return Coeval._shift_along_los(
+            self,
+            tb_with_dvdr,
+            axis=axis,
             periodic=periodic,
             n_rsd_subcells=n_rsd_subcells,
             density_like=False,
             clip=not self.inputs.astro_options.USE_TS_FLUCT,
         )
+
+    def _shift_along_los(
+        self,
+        field: np.ndarray,
+        axis: str,
+        periodic: bool,
+        n_rsd_subcells: int,
+        density_like: bool,
+        clip: bool,
+    ) -> np.ndarray:
+        """Apply redshift-space distortions to a field, along the given axis."""
+        # The functions in rsds.py take the last axis as the line-of-sight
+        ax = "xyz".index(axis)
+        field_with_rsds = apply_rsds(
+            field=np.swapaxes(field, ax, -1),
+            los_velocity=np.swapaxes(getattr(self, "velocity_" + axis), ax, -1),
+            redshifts=self.redshift,  # TODO: do we want to use a single redshift? Or a redshift array that is determined from the coeval los?
+            inputs=self.inputs,
+            periodic=periodic,
+            n_rsd_subcells=n_rsd_subcells,
+            density_like=density_like,
+            clip=clip,
+        )
+        return np.swapaxes(field_with_rsds, ax, -1)
 
     @classmethod
     def from_file(cls, path: str | Path, safe: bool = True) -> Self:

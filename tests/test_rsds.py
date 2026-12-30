@@ -431,3 +431,97 @@ def test_new_rsd_lightcones(cache, lcner):
         lightcone.lightcones["density"], lightcone.lightcones["density_with_rsds"]
     )
     assert not np.allclose(lightcone.lightcones["tau_21"], 0)
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_coeval_velocity_corrections_along_axis(default_input_struct, axis):
+    """Velocity corrections along x and y are those along z of the rotated box."""
+    inputs = default_input_struct.evolve_input_structs(KEEP_3D_VELOCITIES=True)
+    c = p21c.run_coeval(
+        inputs=inputs, out_redshifts=[9.0], write=False, regenerate=True
+    )[0]
+    ax = "xyz".index(axis)
+    kw = {
+        "los_velocity": np.swapaxes(getattr(c, f"velocity_{axis}"), ax, 2),
+        "redshifts": 9.0,
+        "inputs": inputs,
+        "periodic": True,
+    }
+    tb = np.swapaxes(c.brightness_temp, ax, 2)
+    dvdr = include_dvdr_in_tau21(brightness_temp=tb, **kw)
+    np.testing.assert_allclose(
+        np.swapaxes(c.include_dvdr_in_tau21(axis=axis), ax, 2),
+        dvdr,
+        rtol=1e-6,
+        atol=1e-6,
+    )
+    np.testing.assert_allclose(
+        np.swapaxes(c.apply_rsds(axis=axis), ax, 2),
+        apply_rsds(field=tb, **kw, density_like=True, clip=False),
+        rtol=1e-6,
+        atol=1e-6,
+    )
+    nf = np.swapaxes(c.neutral_fraction, ax, 2)
+    np.testing.assert_allclose(
+        np.swapaxes(c.apply_rsds(field="neutral_fraction", axis=axis), ax, 2),
+        apply_rsds(field=nf, **kw, density_like=False, clip=False),
+        rtol=1e-6,
+        atol=1e-6,
+    )
+    np.testing.assert_allclose(
+        np.swapaxes(c.apply_velocity_corrections(axis=axis), ax, 2),
+        apply_rsds(
+            field=dvdr,
+            **kw,
+            density_like=False,
+            clip=not inputs.astro_options.USE_TS_FLUCT,
+        ),
+        rtol=1e-6,
+        atol=1e-6,
+    )
+
+
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_coeval_rsds_non_cubic_along_axis(axis):
+    """Non-cubic boxes preserve their shape when RSDs are applied along x or y."""
+    inputs = InputParameters.from_template(
+        "simple", node_redshifts=[9.0], random_seed=1
+    ).evolve_input_structs(
+        HII_DIM=12, DIM=24, BOX_LEN=24.0, NON_CUBIC_FACTOR=1.5, KEEP_3D_VELOCITIES=True
+    )
+    shape = (12, 12, 18)
+    rng = np.random.default_rng(7)
+    hubble = inputs.cosmo_params.cosmo.H(9.0).to_value("1/s")
+    cell_size = inputs.simulation_options.cell_size.to_value("Mpc")
+    vel = rng.uniform(-0.3, 0.3, size=shape) * hubble * cell_size
+    coeval = SimpleNamespace(
+        brightness_temp=rng.uniform(-50, 30, size=shape),
+        **{f"velocity_{axis}": vel},
+        redshift=9.0,
+        inputs=inputs,
+    )
+    out = Coeval.apply_velocity_corrections(coeval, axis=axis, periodic=True)
+    assert out.shape == shape
+    ax = "xyz".index(axis)
+    tb = np.swapaxes(coeval.brightness_temp, ax, -1)
+    v = np.swapaxes(vel, ax, -1)
+    expected = np.swapaxes(
+        apply_rsds(
+            field=include_dvdr_in_tau21(
+                brightness_temp=tb,
+                los_velocity=v,
+                redshifts=9.0,
+                inputs=inputs,
+                periodic=True,
+            ),
+            los_velocity=v,
+            redshifts=9.0,
+            inputs=inputs,
+            periodic=True,
+            density_like=False,
+            clip=True,
+        ),
+        ax,
+        -1,
+    )
+    np.testing.assert_allclose(out, expected, rtol=1e-6, atol=1e-6)
