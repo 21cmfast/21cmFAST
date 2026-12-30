@@ -998,3 +998,17 @@ def test_mcg_history_independent_of_redshift_order(default_input_struct_lc, func
     down = func(redshifts=z[::-1], **kw)[1]
     assert np.all(up > 0)
     np.testing.assert_allclose(up, down[::-1], rtol=1e-2)
+
+
+def test_peebles_transfer_function(default_input_struct):
+    """The PEEBLES transfer function decreases with k, as the other ones."""
+    k = np.array([0.1, 1.0, 10.0])
+    ref, peebles = (
+        cf.get_matter_power_values(
+            inputs=default_input_struct.evolve_input_structs(POWER_SPECTRUM=ps),
+            k_values=k,
+        )
+        for ps in ("BBKS", "PEEBLES")
+    )
+    # different fits, but they have the same normalisation and shape
+    np.testing.assert_allclose(np.log10(peebles), np.log10(ref), atol=0.5)

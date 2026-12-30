@@ -105,7 +105,7 @@ double transfer_function_Peebles(double k) {
     aa = 8.0 / (cosmo_params_global->hlittle * gamma);
     bb = 4.7 / pow(cosmo_params_global->hlittle * gamma,
                    2);  // no ^2 in dsigmasq, but that makes no sense
-    return 1 + aa * k + bb * k * k;
+    return 1 / (1 + aa * k + bb * k * k);
 }
 
 // Actually from Davies, Efstathiou, Frenk & White 1985 ApJ 292, 371
