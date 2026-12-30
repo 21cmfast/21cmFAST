@@ -719,9 +719,9 @@ void adjust_redshifts_for_photoncons(double z_step_factor, float *redshift, floa
             if (required_NF < PhotonConsAsymptoteTo) {
                 // This counts the number of times we have exceeded the extrapolated point and
                 // attempts to modify the delta z to try and make the function a little smoother
-                *absolute_delta_z =
-                    gsl_spline_eval(deltaz_spline_for_photoncons, PhotonConsAsymptoteTo,
-                                    deltaz_spline_for_photoncons_acc);
+                *absolute_delta_z = gsl_spline_eval(
+                    deltaz_spline_for_photoncons, fmax(PhotonConsAsymptoteTo, NeutralFractions[0]),
+                    deltaz_spline_for_photoncons_acc);
 
                 new_counter = 0;
                 temp_redshift = *redshift;
@@ -753,7 +753,9 @@ void adjust_redshifts_for_photoncons(double z_step_factor, float *redshift, floa
                 }
 
             } else {
-                *absolute_delta_z = gsl_spline_eval(deltaz_spline_for_photoncons, required_NF,
+                // The correction curve does not reach PhotonConsEnd if the calibration doesn't
+                *absolute_delta_z = gsl_spline_eval(deltaz_spline_for_photoncons,
+                                                    fmax(required_NF, NeutralFractions[0]),
                                                     deltaz_spline_for_photoncons_acc);
                 adjusted_redshift = (*redshift) - (*absolute_delta_z);
             }
@@ -791,6 +793,10 @@ void adjust_redshifts_for_photoncons(double z_step_factor, float *redshift, floa
                     "more than 5 consecutive snapshots. This can be unstable, thus please check "
                     "resultant history");
             }
+
+            // Continue from the last value of the correction curve
+            *absolute_delta_z = gsl_spline_eval(deltaz_spline_for_photoncons, NeutralFractions[0],
+                                                deltaz_spline_for_photoncons_acc);
 
             // Now adjust the final delta_z by some amount to smooth if over successive steps
             if (deltaz[1] > deltaz[0]) {
@@ -856,10 +862,22 @@ void z_at_Q(double Q, double *splined_value) {
 }
 
 void free_Q_value() {
-    gsl_spline_free(Q_at_z_spline);
-    gsl_interp_accel_free(Q_at_z_spline_acc);
-    gsl_spline_free(z_at_Q_spline);
-    gsl_interp_accel_free(z_at_Q_spline_acc);
+    if (Q_at_z_spline != NULL) {
+        gsl_spline_free(Q_at_z_spline);
+        Q_at_z_spline = NULL;
+    }
+    if (Q_at_z_spline_acc != NULL) {
+        gsl_interp_accel_free(Q_at_z_spline_acc);
+        Q_at_z_spline_acc = NULL;
+    }
+    if (z_at_Q_spline != NULL) {
+        gsl_spline_free(z_at_Q_spline);
+        z_at_Q_spline = NULL;
+    }
+    if (z_at_Q_spline_acc != NULL) {
+        gsl_interp_accel_free(z_at_Q_spline_acc);
+        z_at_Q_spline_acc = NULL;
+    }
 }
 
 void initialise_NFHistory_spline(double *redshifts, double *NF_estimate, int NSpline) {
@@ -975,23 +993,51 @@ int ObtainPhotonConsData(double *z_at_Q_data, double *Q_data, int *Ndata_analyti
 void FreePhotonConsMemory() {
     LOG_DEBUG("Freeing some photon cons memory.");
     free(deltaz);
+    deltaz = NULL;
     free(deltaz_smoothed);
+    deltaz_smoothed = NULL;
     free(NeutralFractions);
+    NeutralFractions = NULL;
     free(z_Q);
+    z_Q = NULL;
     free(Q_value);
+    Q_value = NULL;
     free(nf_vals);
+    nf_vals = NULL;
     free(z_vals);
+    z_vals = NULL;
 
     free_Q_value();
 
-    gsl_spline_free(NFHistory_spline);
-    gsl_interp_accel_free(NFHistory_spline_acc);
-    gsl_spline_free(z_NFHistory_spline);
-    gsl_interp_accel_free(z_NFHistory_spline_acc);
-    gsl_spline_free(deltaz_spline_for_photoncons);
-    gsl_interp_accel_free(deltaz_spline_for_photoncons_acc);
+    if (NFHistory_spline != NULL) {
+        gsl_spline_free(NFHistory_spline);
+        NFHistory_spline = NULL;
+    }
+    if (NFHistory_spline_acc != NULL) {
+        gsl_interp_accel_free(NFHistory_spline_acc);
+        NFHistory_spline_acc = NULL;
+    }
+    if (z_NFHistory_spline != NULL) {
+        gsl_spline_free(z_NFHistory_spline);
+        z_NFHistory_spline = NULL;
+    }
+    if (z_NFHistory_spline_acc != NULL) {
+        gsl_interp_accel_free(z_NFHistory_spline_acc);
+        z_NFHistory_spline_acc = NULL;
+    }
+    if (deltaz_spline_for_photoncons != NULL) {
+        gsl_spline_free(deltaz_spline_for_photoncons);
+        deltaz_spline_for_photoncons = NULL;
+    }
+    if (deltaz_spline_for_photoncons_acc != NULL) {
+        gsl_interp_accel_free(deltaz_spline_for_photoncons_acc);
+        deltaz_spline_for_photoncons_acc = NULL;
+    }
     LOG_DEBUG("Done Freeing photon cons memory.");
 
+    N_analytic = 0;
+    N_calibrated = 0;
+    N_deltaz = 0;
     photon_cons_allocated = false;
     nfhistory_spline_allocated = false;
 }

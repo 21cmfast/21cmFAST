@@ -301,6 +301,7 @@ def calibrate_photon_cons(
 
     # Using the halo sampling twice would be very slow, so switch to L-INTEGRAL for the calibration
     source_model_calibration = {
+        "CONST-ION-EFF": "CONST-ION-EFF",
         "E-INTEGRAL": "E-INTEGRAL",
         "L-INTEGRAL": "L-INTEGRAL",
         "DEXM-ESF": "L-INTEGRAL",
@@ -324,6 +325,9 @@ def calibrate_photon_cons(
     # Arrays for redshift and neutral fraction for the calibration curve
     neutral_fraction_photon_cons = []
 
+    # Free any splines left over from an earlier calibration so the new one is not ignored
+    lib.FreePhotonConsMemory()
+
     # Initialise the analytic expression for the reionisation history
     logger.info("About to start photon conservation correction")
     _init_photon_conservation_correction(inputs=inputs, **kwargs)
@@ -332,7 +336,8 @@ def calibrate_photon_cons(
     logger.info("Calculating photon conservation zstart")
     z = _calc_zstart_photon_cons()
 
-    fast_node_redshifts = [z]
+    # Redshifts at which the calibration is run, matching neutral_fraction_photon_cons
+    fast_node_redshifts = []
 
     # NOTE: Not checking any redshift consistency for the calibration run
     #   Since the z-step is Q-dependent, we can't predict the redshifts
@@ -364,6 +369,7 @@ def calibrate_photon_cons(
             mean_nf = np.mean(ib2.get("neutral_fraction"))
 
             # Save mean/global quantities
+            fast_node_redshifts.append(z)
             neutral_fraction_photon_cons.append(mean_nf)
 
             # Can speed up sampling in regions where the evolution is slower
@@ -378,10 +384,15 @@ def calibrate_photon_cons(
             if inputs.astro_options.USE_MCGS:
                 prev_perturb = this_perturb
 
-            fast_node_redshifts.append(z)
-
     fast_node_redshifts = np.array(fast_node_redshifts[::-1])
     neutral_fraction_photon_cons = np.array(neutral_fraction_photon_cons[::-1])
+
+    if len(fast_node_redshifts) < 2:
+        raise ValueError(
+            f"Photon conservation calibration produced {len(fast_node_redshifts)} "
+            f"sample(s) (need at least 2); PHOTONCONS_CALIBRATION_END="
+            f"{inputs.astro_params.PHOTONCONS_CALIBRATION_END} may be too high."
+        )
 
     # Construct the spline for the calibration curve
     logger.info("Calibrating photon conservation correction")
@@ -401,6 +412,7 @@ def get_photoncons_dz(inputs, redshift, **kwargs):
     redshift_pc_in = np.array([redshift]).astype("f4")
     stored_redshift_pc_in = np.array([redshift]).astype("f4")
     lib.adjust_redshifts_for_photoncons(
+        inputs.simulation_options.ZPRIME_STEP_FACTOR,
         ffi.cast("float *", redshift_pc_in.ctypes.data),
         ffi.cast("float *", stored_redshift_pc_in.ctypes.data),
         ffi.cast("float *", deltaz.ctypes.data),
