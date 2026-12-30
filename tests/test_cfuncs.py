@@ -978,3 +978,23 @@ def test_xray_emissivity_of_collapsed_cells(default_input_struct_ts, hmf):
     kw = {"inputs": inputs, "redshift": 7.0, "radius": 1.25, "densities": densities}
     ratio = cf.evaluate_Xray_cond(**kw) / cf.evaluate_SFRD_cond(**kw)[0]
     np.testing.assert_allclose(ratio, ratio[0], rtol=0.2)
+
+
+@pytest.mark.parametrize("func", [cf.evaluate_SFRD_z, cf.evaluate_Nion_z])
+def test_mcg_history_independent_of_redshift_order(default_input_struct_lc, func):
+    """The MCG contribution must not depend on the order of the redshifts."""
+    inputs = default_input_struct_lc.evolve_input_structs(
+        USE_MCGS=True,
+        V_CB_MODEL="AVG-DEBUG",
+        RECOMB_MODEL="inhomogeneous",
+        R_BUBBLE_MAX=50.0,
+        USE_TS_FLUCT=True,
+        USE_REIONIZATION_PHOTOHEATING_FEEDBACK=False,
+        M_TURN_STELLAR_FEEDBACK=5.0,
+    ).with_logspaced_redshifts(zmin=6, step=1.2)
+    z = np.array([8.0, 12.0, 16.0])
+    kw = {"inputs": inputs, "global_evolution": p21c.run_global_evolution(inputs)}
+    up = func(redshifts=z, **kw)[1]
+    down = func(redshifts=z[::-1], **kw)[1]
+    assert np.all(up > 0)
+    np.testing.assert_allclose(up, down[::-1], rtol=1e-2)
