@@ -222,14 +222,11 @@ class Lightconer(ABC):
 
         lc_distances = pixlcdist[lcidx]
 
-        lc_quantities = self.quantities
+        lc_quantities = [q for q in self.quantities if q != "los_velocity"]
         coeval_res = c1.simulation_options.cell_size
 
         for idx, lcd in zip(lcidx, lc_distances, strict=True):
             for q in lc_quantities:
-                if q == "los_velocity":
-                    continue
-
                 yield (
                     q,
                     idx,
@@ -244,15 +241,15 @@ class Lightconer(ABC):
                     ),
                 )
 
-                if "los_velocity" in self.quantities and q == self.quantities[0]:
-                    # While doing the first quantity, also add in the los velocity, if desired.
-                    # Doing it now means we can keep whatever cached interpolation setup
-                    # is used to do construct_lightcone().
-                    yield (
-                        "los_velocity",
-                        idx,
-                        self.interpolate_los_velocity_slice(lcd, c1, c2, dc1, dc2),
-                    )
+            if "los_velocity" in self.quantities:
+                # Add in the los velocity, if desired. Doing it in the same iteration
+                # means we can keep whatever cached interpolation setup is used to do
+                # construct_lightcone().
+                yield (
+                    "los_velocity",
+                    idx,
+                    self.interpolate_los_velocity_slice(lcd, c1, c2, dc1, dc2),
+                )
 
     def interpolate_slice(
         self,
