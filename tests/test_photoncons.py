@@ -37,3 +37,68 @@ def test_alpha_photoncons_scan_varies_alpha(tiny_inputs, tiny_ics):
 
     q_alpha = data["Q_alpha"]
     assert not np.allclose(q_alpha, q_alpha[0])
+
+
+def test_calibration_matches_direct_runs(tiny_inputs, tiny_ics, monkeypatch):
+    """Each neutral fraction of the calibration must be stored with its own redshift."""
+    from py21cmfast.wrapper import photoncons
+
+    inputs = tiny_inputs.evolve_input_structs(PHOTON_CONS_TYPE="z-photoncons")
+    calibration = {}
+
+    def store(**kwargs):
+        calibration.update(kwargs)
+        return 0
+
+    monkeypatch.setattr(photoncons, "_calibrate_photon_conservation_correction", store)
+    photoncons.calibrate_photon_cons(inputs=inputs, initial_conditions=tiny_ics)
+
+    z = calibration["redshifts_estimate"]
+    nf = calibration["nf_estimate"]
+    assert len(z) == len(nf) == calibration["NSpline"]
+    assert np.all(np.diff(z) > 0)
+    assert z.min() > inputs.astro_params.PHOTONCONS_CALIBRATION_END
+
+    no_pc = tiny_inputs.evolve_input_structs(
+        USE_TS_FLUCT=False, RECOMB_MODEL="none", PHOTON_CONS_TYPE="no-photoncons"
+    )
+    i = np.argmin(np.abs(nf - 0.5))
+    pf = p21c.perturb_field(redshift=z[i], inputs=no_pc, initial_conditions=tiny_ics)
+    ib = p21c.compute_ionization_field(
+        inputs=no_pc, initial_conditions=tiny_ics, perturbed_field=pf
+    )
+    assert np.isclose(ib.neutral_fraction.mean(), nf[i], rtol=1e-4)
+
+
+def test_z_photoncons_follows_analytic_history(tmp_path):
+    """Global x_HI(z) with z-photoncons should track the analytic 1 - Q(z) curve."""
+    redshifts = [10.0, 9.0, 8.5, 8.0, 7.5, 7.25, 7.0]
+    inputs = p21c.InputParameters.from_template(
+        "simple", random_seed=1
+    ).evolve_input_structs(
+        HII_DIM=35,
+        DIM=70,
+        BOX_LEN=70.0,
+        N_THREADS=4,
+        USE_TS_FLUCT=False,
+        RECOMB_MODEL="none",
+        USE_MCGS=False,
+        USE_METALLICITY=False,
+        PHOTON_CONS_TYPE="z-photoncons",
+        PHOTONCONS_CALIBRATION_END=5.0,
+    )
+    coevals = p21c.run_coeval(
+        inputs=inputs,
+        out_redshifts=redshifts,
+        cache=p21c.OutputCache(tmp_path),
+        write=False,
+        regenerate=True,
+    )
+    x_hi = np.array([c.neutral_fraction.mean() for c in coevals])
+    pc_data = coevals[-1].photon_nonconservation_data
+    analytic = 1.0 - np.clip(
+        np.interp(redshifts, pc_data["z_analytic"], pc_data["Q_analytic"]), 0.0, 1.0
+    )
+    mask = (analytic > 0.3) & (analytic < 0.95)
+    rms = np.sqrt(np.mean((x_hi[mask] - analytic[mask]) ** 2))
+    assert rms < 0.015
