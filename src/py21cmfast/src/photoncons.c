@@ -719,9 +719,9 @@ void adjust_redshifts_for_photoncons(double z_step_factor, float *redshift, floa
             if (required_NF < PhotonConsAsymptoteTo) {
                 // This counts the number of times we have exceeded the extrapolated point and
                 // attempts to modify the delta z to try and make the function a little smoother
-                *absolute_delta_z =
-                    gsl_spline_eval(deltaz_spline_for_photoncons, PhotonConsAsymptoteTo,
-                                    deltaz_spline_for_photoncons_acc);
+                *absolute_delta_z = gsl_spline_eval(
+                    deltaz_spline_for_photoncons, fmax(PhotonConsAsymptoteTo, NeutralFractions[0]),
+                    deltaz_spline_for_photoncons_acc);
 
                 new_counter = 0;
                 temp_redshift = *redshift;
@@ -753,7 +753,9 @@ void adjust_redshifts_for_photoncons(double z_step_factor, float *redshift, floa
                 }
 
             } else {
-                *absolute_delta_z = gsl_spline_eval(deltaz_spline_for_photoncons, required_NF,
+                // The correction curve does not reach PhotonConsEnd if the calibration doesn't
+                *absolute_delta_z = gsl_spline_eval(deltaz_spline_for_photoncons,
+                                                    fmax(required_NF, NeutralFractions[0]),
                                                     deltaz_spline_for_photoncons_acc);
                 adjusted_redshift = (*redshift) - (*absolute_delta_z);
             }
@@ -791,6 +793,10 @@ void adjust_redshifts_for_photoncons(double z_step_factor, float *redshift, floa
                     "more than 5 consecutive snapshots. This can be unstable, thus please check "
                     "resultant history");
             }
+
+            // Continue from the last value of the correction curve
+            *absolute_delta_z = gsl_spline_eval(deltaz_spline_for_photoncons, NeutralFractions[0],
+                                                deltaz_spline_for_photoncons_acc);
 
             // Now adjust the final delta_z by some amount to smooth if over successive steps
             if (deltaz[1] > deltaz[0]) {

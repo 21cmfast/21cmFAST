@@ -132,3 +132,27 @@ def test_photoncons_const_ion_eff(tiny_inputs, tmp_path):
         regenerate=True,
     )[0]
     assert np.isfinite(coeval.neutral_fraction.mean())
+
+
+def test_z_photoncons_incomplete_reionization(tiny_inputs, tiny_ics):
+    """z-photoncons delta_z must stay finite and continuous if calibration x_HI > 0.3."""
+    from py21cmfast.wrapper import photoncons
+
+    inputs = tiny_inputs.evolve_input_structs(
+        PHOTON_CONS_TYPE="z-photoncons",
+        F_ESC10_ACG=-1.35,
+        PHOTONCONS_CALIBRATION_END=6.0,
+    )
+    photoncons.setup_photon_cons(initial_conditions=tiny_ics, inputs=inputs)
+
+    dzs = np.asarray(
+        [
+            float(photoncons.get_photoncons_dz(inputs=inputs, redshift=float(z))[2])
+            for z in np.arange(8.0, 6.0, -0.15)
+        ]
+    )
+    data = photoncons._get_photon_nonconservation_data()
+    assert data["nf_calibration"].min() > 0.3
+    assert np.all(np.isfinite(dzs))
+    assert np.all(dzs > 0.1)
+    assert np.max(np.abs(np.diff(dzs))) < 0.1
