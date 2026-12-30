@@ -275,6 +275,12 @@ class LightCone:
                 ),
                 periodic=False,
             )
+            # The checkpoints hold the uncorrected field, so update the file too
+            if lightcone_filename and Path(lightcone_filename).exists():
+                with h5py.File(lightcone_filename, "a") as fl:
+                    fl["lightcones"]["brightness_temp"][...] = self.lightcones[
+                        "brightness_temp"
+                    ]
 
         if apply_rsds:
             for q in lightconer.quantities:
@@ -554,7 +560,13 @@ def _run_lightcone_from_perturbed_fields(
     )
     if lightcone._last_completed_node == len(scrollz) - 1:
         logger.info("Lightcone already full. Returning.")
-        yield None, None, None, lightcone
+        yield (
+            None,
+            None,
+            None,
+            lightcone.trim(lc_distances.min(), lc_distances.max()),
+        )
+        return
 
     idx, prev_coeval = _obtain_starting_point_for_scrolling(
         inputs=inputs,
