@@ -821,8 +821,26 @@ def test_setup_radiation_fields_mturn_stellar_feedback_units(tmp_path):
         emissivity_fields_list=[c.emissivity_fields for c in coevals] + [emiss],
         previous_spin_temp=last.ts_box,
     )
+    from py21cmfast.wrapper import cfuncs
+
     zpp = np.asarray(rad_setup.zpp_avg)
     mturn = np.asarray(rad_setup.ave_log10_MturnLW)
     beyond = zpp >= rad_setup.source_z_max
     assert np.any(beyond)
-    assert np.all(mturn[beyond] >= inputs.astro_params.M_TURN_STELLAR_FEEDBACK - 1e-6)
+    expected = np.array(
+        [
+            np.log10(
+                max(
+                    cfuncs.get_molecular_cooling_threshold_with_feedbacks(
+                        inputs=inputs,
+                        redshifts=float(z),
+                        J_LW_21=0.0,
+                        v_cb=inputs.cosmo_tables.V_CB_AVG,
+                    ),
+                    10**inputs.astro_params.M_TURN_STELLAR_FEEDBACK,
+                )
+            )
+            for z in zpp[beyond]
+        ]
+    )
+    np.testing.assert_allclose(mturn[beyond], expected, rtol=1e-6)
