@@ -976,7 +976,11 @@ def test_xray_emissivity_of_collapsed_cells(default_input_struct_ts, hmf):
     # just below and above 0.99 delta_crit for PS; ST has a lower barrier
     densities = np.array([1.5, 1.6, 1.8, 3.0])
     kw = {"inputs": inputs, "redshift": 7.0, "radius": 1.25, "densities": densities}
-    ratio = cf.evaluate_Xray_cond(**kw) / cf.evaluate_SFRD_cond(**kw)[0]
+    xray = cf.evaluate_Xray_cond(**kw)
+    sfrd = cf.evaluate_SFRD_cond(**kw)[0]
+    assert np.all(xray > 0)
+    assert np.all(sfrd > 0)
+    ratio = xray / sfrd
     np.testing.assert_allclose(ratio, ratio[0], rtol=0.2)
 
 
