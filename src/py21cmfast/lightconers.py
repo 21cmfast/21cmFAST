@@ -222,14 +222,11 @@ class Lightconer(ABC):
 
         lc_distances = pixlcdist[lcidx]
 
-        lc_quantities = self.quantities
+        lc_quantities = [q for q in self.quantities if q != "los_velocity"]
         coeval_res = c1.simulation_options.cell_size
 
         for idx, lcd in zip(lcidx, lc_distances, strict=True):
             for q in lc_quantities:
-                if q == "los_velocity":
-                    continue
-
                 yield (
                     q,
                     idx,
@@ -244,15 +241,15 @@ class Lightconer(ABC):
                     ),
                 )
 
-                if "los_velocity" in self.quantities and q == self.quantities[0]:
-                    # While doing the first quantity, also add in the los velocity, if desired.
-                    # Doing it now means we can keep whatever cached interpolation setup
-                    # is used to do construct_lightcone().
-                    yield (
-                        "los_velocity",
-                        idx,
-                        self.interpolate_los_velocity_slice(lcd, c1, c2, dc1, dc2),
-                    )
+            if "los_velocity" in self.quantities:
+                # Add in the los velocity, if desired. Doing it in the same iteration
+                # means we can keep whatever cached interpolation setup is used to do
+                # construct_lightcone().
+                yield (
+                    "los_velocity",
+                    idx,
+                    self.interpolate_los_velocity_slice(lcd, c1, c2, dc1, dc2),
+                )
 
     def interpolate_slice(
         self,
@@ -531,7 +528,8 @@ class RectilinearLightconer(Lightconer):
         # This makes the back of the lightcone exactly line up with the back of the
         # coeval box at that redshift, modulo the index_offset.
         lcpix = self.get_lc_distances_in_pixels(coeval_res)
-        lcidx = int((lcpix.max() - lcd + 1 * pixel).to_value(pixel))
+        # The tolerance avoids repeating a slice due to rounding errors.
+        lcidx = int(np.floor((lcpix.max() - lcd + 1 * pixel).to_value(pixel) + 1e-6))
         return coeval.take(-lcidx + self.index_offset, axis=2, mode="wrap")
 
     def construct_lightcone(

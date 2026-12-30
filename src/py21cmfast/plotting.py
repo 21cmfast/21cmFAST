@@ -331,9 +331,11 @@ def lightcone_sliceplot(
         plot_crd[1][1],
     )
 
-    cmap = kwargs.pop(
-        "cmap", "EoR" if kind.startswith("brightness_temp") else "viridis"
-    )
+    if lightcone2 is not None:
+        default_cmap = "bwr"
+    else:
+        default_cmap = "EoR" if kind.startswith("brightness_temp") else "viridis"
+    cmap = kwargs.pop("cmap", default_cmap)
     cbar_horizontal = kwargs.pop("cbar_horizontal", not vertical)
 
     if lightcone2 is None:
@@ -349,16 +351,14 @@ def lightcone_sliceplot(
             **kwargs,
         )
     else:
-        d = (lightcone.lightcones[kind][:, :, plot_sel] - lightcone2.lightcones[kind])[
-            :, :, plot_sel
-        ]
+        d = (lightcone.lightcones[kind] - lightcone2.lightcones[kind])[:, :, plot_sel]
         fig, ax = _imshow_slice(
             d,
             extent=extent,
             slice_axis=slice_axis,
             rotate=not vertical,
             cbar_horizontal=cbar_horizontal,
-            cmap=kwargs.pop("cmap", "bwr"),
+            cmap=cmap,
             fig=fig,
             ax=ax,
             **kwargs,

@@ -95,7 +95,7 @@ def compute_initial_conditions(
         return ics
     else:
         if initial_density is not None:
-            if np.abs(initial_density.mean() > 1e-3):
+            if np.abs(initial_density.mean()) > 1e-3:
                 warnings.warn(
                     f"Your initial_density has mean {initial_density.mean()}. "
                     + "Make sure you know what you are doing.",
@@ -634,7 +634,13 @@ def setup_radiation_fields(
                         v_cb=inputs.cosmo_tables.V_CB_AVG,
                     )
                     rad_setup.ave_log10_MturnLW[i] = np.log10(
-                        np.max([mturn_MCG, inputs.astro_params.M_TURN_STELLAR_FEEDBACK])
+                        np.max(
+                            [
+                                mturn_MCG,
+                                # M_TURN_STELLAR_FEEDBACK is in log10 units
+                                10**inputs.astro_params.M_TURN_STELLAR_FEEDBACK,
+                            ]
+                        )
                     )
                 else:
                     emissivity_fields_interp = interp_emissivity_fields(

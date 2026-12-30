@@ -427,3 +427,55 @@ def test_lc_from_cache_reads_only_what_it_needs(tmp_path, monkeypatch):
     assert reads == ["/BrightnessTemp/OutputFields/brightness_temp"] * len(
         inputs.node_redshifts
     )
+
+
+def test_lightcone_file_has_dvdr(ic, rectlcn, default_input_struct_lc, tmpdirec, cache):
+    """The file must hold the same brightness temperature as the returned lightcone."""
+    fname = tmpdirec / "lightcone_dvdr.h5"
+    kw = {
+        "lightconer": rectlcn,
+        "initial_conditions": ic,
+        "inputs": default_input_struct_lc,
+        "cache": cache,
+        "regenerate": False,
+    }
+    lc = p21c.run_lightcone(lightcone_filename=fname, **kw)
+    tb = lc.lightcones["brightness_temp"]
+    raw = p21c.run_lightcone(include_dvdr_in_tau21=False, **kw)
+    assert not np.allclose(tb, raw.lightcones["brightness_temp"])
+
+    loaded = p21c.LightCone.from_file(fname)
+    np.testing.assert_allclose(loaded.lightcones["brightness_temp"], tb)
+
+    # Nothing is left to be done, so this returns the lightcone in the file
+    again = p21c.run_lightcone(lightcone_filename=fname, **kw)
+    np.testing.assert_allclose(again.lightcones["brightness_temp"], tb)
+
+
+@pytest.mark.parametrize("write", [False, True])
+def test_resume_without_cached_coevals(
+    ic, rectlcn, default_input_struct_lc, tmp_path, write
+):
+    """Resuming with nothing usable in the cache must not leave empty slices."""
+    kw = {
+        "lightconer": rectlcn,
+        "initial_conditions": ic,
+        "inputs": default_input_struct_lc,
+        "cache": p21c.OutputCache(tmp_path),
+        "write": write,
+        "regenerate": True,
+        "include_dvdr_in_tau21": False,
+    }
+    full = p21c.run_lightcone(**kw)
+    fname = tmp_path / "lightcone_no_cache.h5"
+    for _, z, _, lc in p21c.generate_lightcone(lightcone_filename=fname, **kw):
+        if lc._last_completed_node > 0 and z < rectlcn.lc_redshifts.mean():
+            break
+    with pytest.warns(UserWarning, match="Repeating the higher-z calculations"):
+        resumed = p21c.run_lightcone(lightcone_filename=fname, **kw)
+    np.testing.assert_allclose(
+        resumed.lightcones["brightness_temp"],
+        full.lightcones["brightness_temp"],
+        rtol=1e-4,
+        atol=1e-3,
+    )

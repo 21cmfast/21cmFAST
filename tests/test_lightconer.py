@@ -477,3 +477,36 @@ def test_angular_slices_use_the_chosen_way(tile_first, monkeypatch):
 
     assert n_slices > 0
     assert len(calls) == (0 if tile_first else 4 * n_slices)
+
+
+def test_los_velocity_as_first_quantity():
+    """The position of los_velocity in the quantities must not matter."""
+    c1, c2 = _random_coevals()
+    cell = c1.simulation_options.cell_size
+    kw = {
+        "min_redshift": min(c1.redshift, c2.redshift) + 0.01,
+        "max_redshift": max(c1.redshift, c2.redshift) - 0.01,
+        "resolution": cell,
+    }
+    out = {}
+    for quantities in (("density", "los_velocity"), ("los_velocity", "density")):
+        lcner = lcn.RectilinearLightconer.between_redshifts(quantities=quantities, **kw)
+        out[quantities] = {(q, i): x for q, i, x in lcner.make_lightcone_slices(c1, c2)}
+    a, b = out.values()
+    assert a.keys() == b.keys()
+    assert any(q == "los_velocity" for q, _ in b)
+    for k in a:
+        np.testing.assert_allclose(a[k], b[k])
+
+
+@pytest.mark.parametrize("cell_size", [0.9, 1.4, 1.5, 2.3])
+def test_rectilinear_uses_consecutive_slices(cell_size):
+    """Consecutive slices of the lightcone are consecutive slices of the coeval."""
+    res = cell_size * un.Mpc
+    lcner = lcn.RectilinearLightconer.between_redshifts(8.0, 8.5, resolution=res)
+    box = np.arange(5000.0)[None, None, :]
+    slices = [
+        lcner.coeval_subselect(d, box, res)[0, 0]
+        for d in lcner.get_lc_distances_in_pixels(res)
+    ]
+    np.testing.assert_array_equal(np.diff(slices), 1)
