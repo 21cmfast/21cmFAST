@@ -11,11 +11,13 @@ Compiling for debugging
 -----------------------
 When developing, it is usually a good idea to compile the underlying C code in ``DEBUG``
 mode. This may allow extra print statements in the C, but also will allow running the C
-under ``valgrind`` or ``gdb``. To do this::
+under ``valgrind`` or ``gdb``. To do this, delete any existing ``build`` directory and
+install with::
 
-    $ DEBUG=True pip install -e .
+    $ DEBUG=True pip install --no-build-isolation -e .
 
-See :ref:`installation:Installation` for more installation options.
+See :ref:`developer_install:Install as a Developer` for the build requirements this
+needs, and :ref:`installation:Installation` for more installation options.
 
 Developing the C Code
 ---------------------
@@ -23,14 +25,10 @@ In this section we outline how one might go about modifying/extending the C code
 ensuring that the extension is compatible with the wrapper provided here. It is
 critical that you run all tests after modifying _anything_ (and see the section
 below about running with valgrind). When changing C code, before
-testing, ensure that the new C code is compiled into your environment by running::
-
-    $ rm -rf build
-    $ pip install .
-
-Note that using a developer install (`-e`) is not recommended as it stores compiled
-objects in the working directory which don't get updated as you change code, and can
-cause problems later.
+testing, ensure that the new C code is compiled into your environment. With an editable
+install (see :ref:`developer_install:Install as a Developer`) this happens by itself:
+the changed files are compiled again the next time ``py21cmfast`` is imported. With a
+regular install, run ``pip install .`` again.
 
 There are two main purposes you may want to write some C code:
 
@@ -40,8 +38,8 @@ There are two main purposes you may want to write some C code:
 21cmFAST currently provides no support for external plugins/extensions. It is entirely
 possible to write your own C code to do whatever you want with the output data, but we
 don't provide any wrapping structure for you to do this, you will need to write your
-own. Internally, 21cmFAST uses the ``cffi`` library to aid the wrapping of the C code into
-Python. You don't need to do the same, though we recommend it. If your desired
+own. Internally, 21cmFAST uses the ``nanobind`` library to wrap the C code for
+Python (see ``src/py21cmfast/src/_wrapper.cpp``). You don't need to do the same. If your desired
 "extension" is something that needs to operate in-between steps of 21cmFAST, you can use
 the generators or single-field fucntions (see :ref:`tutorials/coeval_cubes`) to stop your
 calculation at the desired point, making any modifications to the structures before continuing
@@ -77,7 +75,13 @@ method. Any output which depends on the new array must also have it added to its
 ``get_required_input_arrays()`` method.
 
 If the C backend uses new input or output fields, they must be added to the structs
-in the header files ``_inputparams_wrapper.h`` or ``_outputstructs_wrapper.h``.
+in the header files ``_inputparams_wrapper.h`` or ``_outputstructs_wrapper.h``. They
+must also be bound in the module definition, ``src/py21cmfast/src/_wrapper.cpp``: a
+field of an input structure needs a ``.def_rw`` entry in that structure's
+``nb::class_`` block, and an array of an output structure needs a ``set_<name>``
+method, like the existing ones. Python sets only the input fields that are bound
+there, so an input field missing from ``_wrapper.cpp`` silently keeps the value zero
+that the structure starts with.
 
 Changing the File Format
 ------------------------
@@ -124,7 +128,8 @@ C Function Standards
 The C-level functions are split into two groups -- low-level "private" functions, and
 higher-level "public" or "API" functions. All API-level functions are callable from
 python (but may also be called from other C functions). All API-level functions are
-currently prototyped in ``_functionprototypes_wrapper.h``.
+currently prototyped in ``_functionprototypes_wrapper.h``, and each must also be made
+callable from Python with an ``m.def`` entry in ``src/py21cmfast/src/_wrapper.cpp``.
 
 To enable consistency of error-checking in Python (and a reasonable standard for any
 kind of code), we enforce that any API-level function which computes an output structure must return an integer status.
