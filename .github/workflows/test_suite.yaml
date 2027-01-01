@@ -1,13 +1,13 @@
 name: Tests
 
-# Test on pushes to main and to the release maintenance branches (i.e. the merged
+# Test on pushes to main and to the maintenance branch (i.e. the merged
 # result of each PR), and on all pull requests. Tag pushes are not tested, since
 # there's no extra code in them.
 on:
   push:
     branches:
       - 'main'
-      - 'release-v*.x'
+      - 'maintenance'
   pull_request:
     branches:
       - '**'
