@@ -78,14 +78,32 @@ def test_run_global_evolution_without_source_model(
 
 
 def test_run_global_evolution_without_Ts(default_input_struct):
-    """Test that run_global_evolution doesn't crash when USE_TS_FLUCT=False."""
+    """Test global evolution with spin-temperature fluctuations disabled."""
+    inputs = default_input_struct.with_logspaced_redshifts().evolve_input_structs(
+        USE_TS_FLUCT=False,
+    )
     with pytest.warns(
         UserWarning, match=r"^Your inputs\.astro_options\.USE_TS_FLUCT = False"
     ):
-        global_evolution = p21c.run_global_evolution(
-            inputs=default_input_struct.evolve_input_structs(USE_TS_FLUCT=False)
-        )
+        global_evolution = p21c.run_global_evolution(inputs=inputs)
     assert isinstance(global_evolution, GlobalEvolution)
+    assert global_evolution.quantities["neutral_fraction"].size > 0
+
+
+def test_run_global_evolution_with_more_than_one_cell(
+    default_input_struct_ts: p21c.InputParameters,
+):
+    """Test that the spatial input dimensions are set to one cell before global evolution."""
+    inputs = default_input_struct_ts.with_logspaced_redshifts(
+        zmin=30
+    ).evolve_input_structs(HII_DIM=2, DIM=4, NON_CUBIC_FACTOR=2)
+    global_evolution = p21c.run_global_evolution(inputs=inputs)
+
+    simulation = global_evolution.inputs.simulation_options
+    assert simulation.HII_DIM == 1
+    assert simulation.DIM == 1
+    assert simulation.NON_CUBIC_FACTOR == 1
+    assert global_evolution.quantities["neutral_fraction"].size > 0
 
 
 def test_run_global_evolution_from_template():

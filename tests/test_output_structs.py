@@ -5,6 +5,7 @@ import pickle
 import attrs
 import numpy as np
 import pytest
+from astropy import units as un
 
 from py21cmfast import (
     InitialConditions,  # An example of an output struct
@@ -458,6 +459,306 @@ def test_optional_field_ion(default_input_struct_lc: InputParameters):
     )
     ion = ox.IonizedBox.new(redshift=0.0, inputs=inputs)
     assert "nion_conditional_filtered_mcg" in ion.arrays
+
+
+@pytest.fixture(scope="module")
+def inputs_for_units_check(
+    default_input_struct_lc: InputParameters,
+) -> InputParameters:
+    """Enable the common optional fields for the output-unit checks."""
+    return default_input_struct_lc.evolve_input_structs(
+        HII_DIM=2,
+        DIM=4,
+        USE_TS_FLUCT=True,
+        USE_MCGS=True,
+        V_CB_MODEL="AVG-DEBUG",
+        M_TURN_STELLAR_FEEDBACK=5.0,
+        RECOMB_MODEL="homogeneous",
+        CELL_RECOMB=True,
+        R_BUBBLE_MAX=50.0,
+        MINIMIZE_MEMORY=False,
+        USE_LYA_HEATING=False,
+        USE_X_RAY_HEATING=True,
+        LYA_MULTIPLE_SCATTERING=True,
+        SOURCE_MODEL="E-INTEGRAL",
+    )
+
+
+def _check_units(
+    box: ox.OutputStruct,
+    expected: dict[str, un.UnitBase],
+    *,
+    optional_fields: dict[str, bool],
+) -> None:
+    """Check the field inventory and physical dimensions, allowing equivalent units."""
+    expected_names = {name for name in expected if optional_fields.get(name, True)}
+    assert set(box.arrays) == expected_names
+    for name, array in box.arrays.items():
+        assert isinstance(expected[name], un.UnitBase), name
+        assert array.unit.is_equivalent(expected[name], equivalencies=None), name
+
+
+@pytest.mark.parametrize("high_resolution", [False, True])
+def test_initial_conditions_units(
+    default_input_struct_lc: InputParameters,
+    high_resolution: bool,
+) -> None:
+    """Distinguish the initial displacement fields from evolved velocities."""
+    # Fluctuating relative velocities require the minihalo thermal/recombination model.
+    inputs = default_input_struct_lc.evolve_input_structs(
+        PERTURB_ON_HIGH_RES=high_resolution,
+        PERTURB_ALGORITHM="2LPT",
+        V_CB_MODEL="FLUCTS",
+        POWER_SPECTRUM="CLASS",
+        USE_MCGS=True,
+        USE_TS_FLUCT=True,
+        RECOMB_MODEL="inhomogeneous",
+        R_BUBBLE_MAX=50.0,
+        M_TURN_STELLAR_FEEDBACK=5.0,
+    )
+    expected = {
+        "lowres_density": un.dimensionless_unscaled,
+        "hires_density": un.dimensionless_unscaled,
+        "lowres_vcb": un.m / un.s,
+    }
+    optional_fields = {}
+    for resolution in ("lowres", "hires"):
+        for axis in "xyz":
+            name = f"{resolution}_v{axis}"
+            expected[name] = un.m
+            optional_fields[name] = (resolution == "hires") == high_resolution
+            expected[name + "_2LPT"] = un.m
+            if resolution == "lowres":
+                optional_fields[name + "_2LPT"] = not high_resolution
+    _check_units(
+        ox.InitialConditions.new(inputs=inputs),
+        expected,
+        optional_fields=optional_fields,
+    )
+
+
+def test_perturbed_field_units(
+    default_input_struct: InputParameters,
+) -> None:
+    """Check density and the velocity components enabled for each geometry."""
+    inputs = default_input_struct.evolve_input_structs(
+        HII_DIM=2, DIM=4, KEEP_3D_VELOCITIES=True
+    )
+    _check_units(
+        ox.PerturbedField.new(inputs=inputs, redshift=10.0),
+        {
+            "density": un.dimensionless_unscaled,
+            **{f"velocity_{axis}": un.m / un.s for axis in "xyz"},
+        },
+        optional_fields={},
+    )
+
+
+def test_brightness_temperature_units(
+    default_input_struct_lc: InputParameters,
+) -> None:
+    """Check temperature dimensions and the optional optical-depth field."""
+    inputs = default_input_struct_lc.evolve_input_structs(USE_TS_FLUCT=True)
+    _check_units(
+        ox.BrightnessTemp.new(inputs=inputs, redshift=10.0),
+        {
+            "brightness_temp": un.K,
+            "tau_21": un.dimensionless_unscaled,
+        },
+        optional_fields={},
+    )
+
+
+def test_ts_box_units(inputs_for_units_check: InputParameters) -> None:
+    """Check the dimensions of all TsBox fields enabled by the fixture."""
+    box = ox.TsBox.new(inputs=inputs_for_units_check, redshift=10.0)
+    _check_units(
+        box,
+        {
+            "spin_temperature": un.K,
+            "xray_ionised_fraction": un.dimensionless_unscaled,
+            "kinetic_temp_neutral": un.K,
+            "J_21_LW": un.erg / (un.s * un.cm**2 * un.Hz * un.sr),
+        },
+        optional_fields={},
+    )
+
+
+@pytest.mark.parametrize("source_model", ["E-INTEGRAL", "CHMF-SAMPLER"])
+def test_ionized_box_units(
+    inputs_for_units_check: InputParameters, source_model: str
+) -> None:
+    """Check the dimensions of all IonizedBox fields enabled by the fixture."""
+    inputs = inputs_for_units_check.evolve_input_structs(SOURCE_MODEL=source_model)
+    box = ox.IonizedBox.new(inputs=inputs, redshift=10.0)
+    matter = inputs.matter_options
+    _check_units(
+        box,
+        {
+            "neutral_fraction": un.dimensionless_unscaled,
+            "ionisation_rate_G12": un.s**-1,
+            "z_reion": un.dimensionless_unscaled,
+            "mean_free_path": un.Mpc,
+            "cumulative_recombinations": un.dimensionless_unscaled,
+            "kinetic_temperature": un.K,
+            "nion_conditional_filtered_acg": un.dimensionless_unscaled,
+            "nion_conditional_filtered_mcg": un.dimensionless_unscaled,
+        },
+        optional_fields={
+            "nion_conditional_filtered_acg": not matter.lagrangian_source_grid,
+            "nion_conditional_filtered_mcg": not matter.lagrangian_source_grid,
+        },
+    )
+
+
+def test_halo_catalog_units(default_input_struct: InputParameters) -> None:
+    """Separate dimensional halo properties from dimensionless Gaussian variates."""
+    _check_units(
+        ox.HaloCatalog.new(inputs=default_input_struct, redshift=10.0, buffer_size=3),
+        {
+            "halo_masses": un.kg,
+            "halo_coords": un.m,
+            "star_rng": un.dimensionless_unscaled,
+            "sfr_rng": un.dimensionless_unscaled,
+            "xray_rng": un.dimensionless_unscaled,
+        },
+        optional_fields={},
+    )
+
+
+def test_perturbed_halo_catalog_units(
+    inputs_for_units_check: InputParameters,
+) -> None:
+    """Check halo properties before deposition divides them by cell volume."""
+    inputs = inputs_for_units_check
+    _check_units(
+        ox.PerturbedHaloCatalog.new(inputs=inputs, redshift=10.0, buffer_size=3),
+        {
+            "halo_masses": un.kg,
+            "halo_coords": un.m,
+            "stellar_masses_acg": un.kg,
+            "stellar_masses_mcg": un.kg,
+            "sfr_acg": un.kg / un.s,
+            "sfr_mcg": un.kg / un.s,
+            "n_ion": un.m**3,
+            "xray_luminosity": un.erg / un.s,
+            "fesc_weighted_sfr": un.kg / un.s,
+        },
+        optional_fields={},
+    )
+
+
+@pytest.mark.parametrize("source_model", ["E-INTEGRAL", "CHMF-SAMPLER"])
+def test_emissivity_fields_units(
+    inputs_for_units_check: InputParameters, source_model: str
+) -> None:
+    """Check deposited counts, densities, and the normalized ionizing budget."""
+    inputs = inputs_for_units_check.evolve_input_structs(SOURCE_MODEL=source_model)
+    with config.use(EXTRA_EMISSIVITY_FIELDS=True):
+        box = ox.EmissivityFields.new(inputs=inputs, redshift=10.0)
+    _check_units(
+        box,
+        {
+            "halo_number": un.dimensionless_unscaled,
+            "halo_mass_density": un.kg / un.m**3,
+            "stellar_mass_density_acg": un.kg / un.m**3,
+            "stellar_mass_density_mcg": un.kg / un.m**3,
+            "sfrd_acg": un.kg / (un.s * un.m**3),
+            "sfrd_mcg": un.kg / (un.s * un.m**3),
+            "xray_emissivity": un.erg / (un.s * un.m**3),
+            "n_ion": un.dimensionless_unscaled,
+            "fesc_weighted_sfrd": un.kg / (un.s * un.m**3),
+        },
+        optional_fields={
+            "fesc_weighted_sfrd": inputs.matter_options.lagrangian_source_grid,
+        },
+    )
+    # The C output is per second; dimensions alone also accept a per-year rate.
+    np.testing.assert_allclose(
+        box.arrays["sfrd_acg"].unit.to(
+            un.M_sun / (un.s * un.Mpc**3), equivalencies=None
+        ),
+        1.0,
+        rtol=1e-12,
+        atol=0,
+    )
+
+
+@pytest.mark.parametrize("use_lya_heating", [False, True])
+def test_radiation_fields_setup_units(
+    inputs_for_units_check: InputParameters, use_lya_heating: bool
+) -> None:
+    """Check frequency integrals, shell coordinates, and interpolation helpers."""
+    inputs = inputs_for_units_check.evolve_input_structs(
+        USE_LYA_HEATING=use_lya_heating,
+    )
+    astro = inputs.astro_options
+    expected = {
+        "R_values": un.m,
+        "zpp_avg": un.dimensionless_unscaled,
+        "zpp_edges": un.dimensionless_unscaled,
+        "inverse_diff": un.dimensionless_unscaled,
+        "m_xHII_low_box": un.dimensionless_unscaled,
+        "inverse_val_box": un.dimensionless_unscaled,
+        "ave_log10_MturnLW": un.dimensionless_unscaled,
+        "filtered_xray_emissivity": un.erg / (un.s * un.m**3),
+    }
+    optional = {}
+    for integral, dimension in {
+        "heat": un.erg * un.cm**2 * un.Hz,
+        "ion": un.cm**2 * un.Hz,
+        "lya": un.cm**3 / un.sr,
+    }.items():
+        expected[f"freq_int_{integral}_tbl"] = dimension
+        expected[f"freq_int_{integral}_tbl_diff"] = dimension
+    for population in ("acg", "mcg"):
+        for band in ("lya", "lw"):
+            name = f"filtered_sfrd_{population}_for_{band}"
+            expected[name] = un.kg / (un.s * un.m**3)
+        for channel in ("continuum", "injected", "continuum_injected"):
+            name = f"lya_flux_{channel}_prefactor_{population}"
+            expected[name] = un.Hz**-1
+            optional[name] = (
+                not astro.USE_LYA_HEATING
+                if channel == "continuum_injected"
+                else astro.USE_LYA_HEATING
+            )
+        name = f"lyw_flux_prefactor_{population}"
+        expected[name] = un.dimensionless_unscaled
+    _check_units(
+        ox.RadiationFieldsSetup.new(inputs=inputs, redshift=10.0),
+        expected,
+        optional_fields=optional,
+    )
+
+
+@pytest.mark.parametrize("use_lya_heating", [False, True])
+def test_radiation_fields_units(
+    inputs_for_units_check: InputParameters, use_lya_heating: bool
+) -> None:
+    """Distinguish temperature/ionization rates and photon-number/energy intensity."""
+    inputs = inputs_for_units_check.evolve_input_structs(
+        USE_LYA_HEATING=use_lya_heating,
+    )
+    astro = inputs.astro_options
+    number_intensity = un.cm**-2 * un.s**-1 * un.Hz**-1 * un.sr**-1
+    _check_units(
+        ox.RadiationFields.new(inputs=inputs, redshift=10.0),
+        {
+            "xray_heating_rate": un.K / un.s,
+            "xray_ionization_rate": un.s**-1,
+            "xray_lya_flux": number_intensity,
+            "lya_flux_continuum": number_intensity,
+            "lya_flux_injected": number_intensity,
+            "lya_flux_continuum_injected": number_intensity,
+            "lyw_flux": un.erg / (un.s * un.cm**2 * un.Hz * un.sr),
+        },
+        optional_fields={
+            "lya_flux_continuum": astro.USE_LYA_HEATING,
+            "lya_flux_injected": astro.USE_LYA_HEATING,
+            "lya_flux_continuum_injected": not astro.USE_LYA_HEATING,
+        },
+    )
 
 
 def test_optional_field_bt(default_input_struct_lc: InputParameters):
