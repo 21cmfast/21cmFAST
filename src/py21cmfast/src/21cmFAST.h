@@ -11,4 +11,5 @@
 #include "InputParameters.h"
 #include "OutputStructs.h"
 #include "_functionprototypes_wrapper.h"
+#include "cuda/cuda_api.h"
 #include "photoncons.h"
