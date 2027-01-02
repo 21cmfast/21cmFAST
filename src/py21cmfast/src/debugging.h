@@ -15,6 +15,10 @@ typedef enum {
     FFTW_COMPLEX_LAYOUT  // size_z is the padded complex dimension: unpadded_z/2+1
 } GridLayout;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Input debugging
 void writeAstroOptions(AstroOptions *p);
 void writeSimulationOptions(SimulationOptions *p);
@@ -37,4 +41,7 @@ int SomethingThatCatches(bool sub_func);
 int FunctionThatCatches(bool sub_func, bool pass, double *result);
 void FunctionThatThrows();
 
+#ifdef __cplusplus
+}
+#endif
 #endif
